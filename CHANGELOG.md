@@ -1,5 +1,12 @@
 # Changelog
 
+## New: Rich can list your current Dividend/Growth holdings (v4.26)
+
+- Ask Rich "what's in my Dividend portfolio right now" (or Growth) and it now
+  checks your real current positions instead of answering from memory or an
+  old classification list. A stock you've fully sold will no longer show up,
+  even if it was once tagged Dividend or Growth.
+
 ## New: Regenerate All on Auto Trendline (v4.25)
 
 - Auto Trendline now has a "Regenerate All" button that recaptures support/

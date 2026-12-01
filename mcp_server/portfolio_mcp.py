@@ -149,6 +149,38 @@ def get_upcoming_ex_dates() -> str:
 
 
 @mcp.tool()
+def get_holdings_by_category(category: str = None) -> str:
+    """Lists CURRENTLY HELD symbols grouped by Allocation Type (Dividend/
+    Growth/Others) -- cross-checked live against real positions
+    (calculations.compute_current_positions), so a fully-sold symbol never
+    appears here even though it may still carry that classification in
+    symbol_types. Pass category="Dividend" or category="Growth" to see just
+    one group; leave it blank for all three."""
+    positions = calculations.compute_current_positions(db.fetch_trades())
+    if positions.empty:
+        return "No current holdings."
+    tagged = positions.merge(db.fetch_symbol_types(), on="Symbol", how="left")
+
+    valid = ["Dividend", "Growth", "Others"]
+    if category:
+        norm = category.strip().capitalize()
+        if norm not in valid:
+            return f"Unknown category {category!r}. Valid categories: Dividend, Growth, Others."
+        groups = [norm]
+    else:
+        groups = valid
+
+    lines = []
+    for g in groups:
+        symbols = sorted(tagged[tagged["Allocation Type"] == g]["Symbol"])
+        if symbols:
+            lines.append(f"{g} ({len(symbols)}): {', '.join(symbols)}")
+    if not lines:
+        return f"No currently-held symbols in the {category} category."
+    return "\n".join(lines)
+
+
+@mcp.tool()
 def get_holdings_pl() -> str:
     """Current-holdings-only Total P/L: live Unrealized (current price minus
     cost basis, from real-time cached prices) plus actual Dividends Received,
