@@ -5251,6 +5251,44 @@ instead of a crash.
   existing daily `mcp_server/refresh_fundamentals.py` cron, which needed zero
   code changes to start also fetching/saving quarterly data for free).
 
+## V4.26: Rich lists currently-held Dividend/Growth holdings
+
+Branch `v4.26-rich-holdings-by-category`, cut from `main` after v4.25 was
+tagged.
+
+### What this is
+
+The user asked Rich "what's in my Dividend portfolio right now" over
+Telegram, and got back a 44-symbol list with several stocks the user had
+already fully sold -- Rich only caught one of them (ORCL) by name, from its
+own conversation memory, not from an actual check. Investigation found no
+MCP tool gives Rich a live, category-grouped holdings list at all: the
+closest, `get_rebalance_plan`, is scoped to the Rebalance & Reallocate page's
+own $ amount / % Reinvest / Bought fields, not a plain symbol list. Rich had
+been answering this kind of question from memory/general knowledge, which
+drifts out of sync with reality as positions get sold.
+
+### What was built
+
+- **`mcp_server/portfolio_mcp.py::get_holdings_by_category(category=None)`**
+  -- new read-only tool. Merges `calculations.compute_current_positions(db.
+  fetch_trades())` (live positions only) with `db.fetch_symbol_types()`
+  (Dividend/Growth/Others, already "Others"-defaulted for any unclassified
+  symbol), so a fully-sold symbol can never appear regardless of what it's
+  still tagged as. `category="Dividend"` or `"Growth"` (case-insensitive)
+  filters to one group; omitted, returns all three.
+
+### Verification
+
+936/936 existing tests still passing (no `core/` logic changed -- this is a
+thin merge of two already-tested functions, same shape as every other
+read-only MCP tool in this file). Verified directly against an in-memory
+SQLite fixture (matching `tests/test_db.py`'s own `conn` fixture pattern):
+a symbol bought and fully sold is confirmed absent from every grouping, a
+currently-held unclassified symbol correctly falls back to Others, category
+normalization (`"dividend"` -> `"Dividend"`) and an invalid category both
+behave correctly.
+
 ## V4.25: Regenerate All on Auto Trendline
 
 Branch `v4.25-regenerate-all-trendlines`, cut from `main` after v4.24.1 was
