@@ -152,7 +152,8 @@ class TestRecordDividendBatch:
 
         conn2 = sqlite3.connect(":memory:")
         db.init_db(conn=conn2)
-        db.insert_dividend(trade_date="2026-10-05", entry_type="Capital Distribution", net_amount=10.0, symbol="AAPL", conn=conn2)
+        db.insert_dividend(trade_date="2026-10-05", entry_type="Capital Distribution", net_amount=10.0, symbol="AAPL",
+                           gross_amount=10.0, withholding_tax=0.0, conn=conn2)
 
         a = db.fetch_dividends(conn=conn).drop(columns=["id"])
         b = db.fetch_dividends(conn=conn2).drop(columns=["id"])

@@ -265,3 +265,45 @@ def fundamentals_summary(symbols: list[str]) -> pd.DataFrame:
 
 def invalidate_fundamentals_summary():
     fundamentals_summary.clear()
+
+
+# ---------------------------------------------------------------------------
+# V5.0 Tax pages. The source lots are derived from trades/dividends/options/cash/bank
+# data plus the user's review decisions, so they share one cache (5-minute ttl like
+# trades/dividends, since Rich's MCP writes can change trades from outside this app),
+# cleared by invalidate_tax_base() after a review decision is saved. Money-out rows
+# live in their own cache so saving one doesn't rebuild the lots.
+# ---------------------------------------------------------------------------
+
+@st.cache_data(ttl=300)
+def cached_tax_base():
+    from core import principal_match, tax_ledger
+
+    cash = db.fetch_cash_movements()
+    bank = db.fetch_bank_movements()
+    matched = principal_match.match_principal(bank, cash)
+    resolutions = db.fetch_review_resolutions()
+    lots = tax_ledger.build_source_lots(
+        cached_fetch_trades(), cached_fetch_dividends(), cash, cached_fetch_symbol_types(),
+        cached_fetch_option_trades(), matched["links"], resolutions,
+    )
+    return {"lots": lots, "links": matched["links"], "unmatched": matched["unmatched"],
+            "resolutions": resolutions, "cash": cash, "bank": bank}
+
+
+@st.cache_data(ttl=3600)
+def cached_fx_rates():
+    return db.fetch_fx_rates()
+
+
+@st.cache_data
+def cached_money_out():
+    return {"money_out": db.fetch_money_out(), "allocations": db.fetch_money_out_allocations()}
+
+
+def invalidate_tax_base():
+    cached_tax_base.clear()
+
+
+def invalidate_money_out():
+    cached_money_out.clear()

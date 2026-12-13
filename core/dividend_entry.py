@@ -160,6 +160,7 @@ def record_dividend_batch(rows: list[dict], *, conn=None) -> dict:
                 trade_date=pd.Timestamp(item["trade_date"]).strftime("%Y-%m-%d"),
                 entry_type=item["entry_type"],
                 net_amount=item["net_amount"], symbol=item["symbol"],
+                gross_amount=item["gross_amount"], withholding_tax=item["withholding_tax"],
                 source="manual", conn=conn,
             )
             recorded.append(item)

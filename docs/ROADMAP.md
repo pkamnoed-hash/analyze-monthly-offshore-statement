@@ -5344,6 +5344,71 @@ shows the right symbol count, Cancel leaves everything unchanged, a real run
 pages through the full portfolio with the progress bar advancing roughly
 once a second, and the done banner's count matched.
 
+## V5.0: Tax Management & Monitoring
+
+**Status: shipped** (branch `v5.0-tax-management`, merged into `main`, tagged `v5.0`).
+
+Thai foreign-stock tax support per `docs/Foreign_Stock_Tax_Master_Handbook_2026.docx`:
+income arising from 1 Jan 2024 (2567) is taxable in the year it is brought into
+Thailand; principal is untaxed but must be proven; gains are per transaction with
+no loss offset; dividend WHT is a DTA credit.
+
+- **Scope:** V5.0 = Source Ledger (money lots with origin + remaining balance),
+  Money Out (remittances / Dime Nern card spend, allocated to lots, never
+  double-counted), Tax Dashboard. V5.1 = Tax Year workspace (checklist, estimate,
+  pre-transfer simulation, ภ.ง.ด.90 export, missing-document tracker).
+- **Remittance rule (interim, user-chosen):** money counts as brought into
+  Thailand when it leaves Alpaca to the FCD or Save account. Nern THB spend
+  (debited from Save) is not a new tax event; Dime! USD card spend while in
+  Thailand goes to "needs review". Revisit if the Revenue Department answers
+  differently.
+- **Evidence:** every record stores a Dropbox path under `Dime (Tax)/`.
+- Thai-stock and mutual-fund records are excluded.
+- Step plan (B1–B15 back end, Tax pages front end, 11 steps with checkpoints)
+  agreed with the user on 2026-12-13.
+
+### Implementation
+
+- **New tables** (`core/db.py`, created by `init_db()`): `cash_movements`
+  (Alpaca deposits/withdrawals from the xlsx "Deposits & Withdrawals" sheet),
+  `bank_movements` (KKP Save/FCD statement lines), `fx_rates` (USD/THB per day),
+  `review_resolutions`, `money_out` + `money_out_allocations`,
+  `card_transactions`. `dividends` gained `gross_amount` / `withholding_tax`.
+- **Pure modules:** `core/bank_statement.py` (two KKP PDF formats, opening + in
+  − out = closing check), `core/principal_match.py` (Save → FCD → Alpaca:
+  exact USD ±2 days, then implied FX 29–39, greedy 1:1), `core/fx_rates.py`
+  (Frankfurter's BOT dataset — interim, keyless; the official BOT gateway
+  needs a registered key), `core/tax_ledger.py` (source lots: principal,
+  per-sell FIFO gain/loss, dividends, interest, options), `core/money_out.py`
+  (suggest + validate allocations, never double-cut, never uses unproven
+  principal), `core/card_spend.py`, `core/tax_view.py` (page read models,
+  Dropbox web links).
+- **Pages** (sidebar section "Tax"): Tax Dashboard, Money Out, Source Ledger
+  (lot trace + "needs review" tab).
+- **Scripts:** `import_cash_movements.py`, `import_bank_statements.py`,
+  `fetch_fx_rates.py`, `backfill_dividend_gross.py`, `unlock_pdfs.py`,
+  `sync_prod_to_dev.py` (dev-only copy of prod data).
+- Option rows the seed import left in `trades` are dropped for tax
+  (`stock_trades_for_tax`); stock trades are priced from cash, not the
+  per-share price column.
+
+### Verification
+
+- 999 unit tests + 5 Playwright e2e tests (`pytest e2e`, login-free dev
+  harness `e2e/tax_harness.py`).
+- Lot total = cash + open cost, exact at Dec 2024 and Jan 2026.
+- Real data on dev: 368 bank lines from 19 PDFs (all balanced), FCD → Alpaca
+  201/201 linked; 117 items left for review, mostly missing statements.
+
+### Known gaps / next
+
+- 80 Oct–Dec 2026 dividends have no gross/WHT until those statements are in
+  the xlsx; same for later Alpaca deposits.
+- Filed-year locking, Tax Year workspace → V5.1.
+- The $415.79 WHT refund should reduce the DTA credit.
+- Dashboard probably double-counts ~6 option trades (in both `trades` and
+  `option_trades`) — pre-existing, not fixed here.
+
 ## Deferred / future
 
 - **A "view" link from Monitor Stocks straight into Company

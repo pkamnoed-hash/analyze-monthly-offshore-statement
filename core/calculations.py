@@ -76,7 +76,7 @@ def compute_realized_pl(transactions: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _run_fifo(trades: pd.DataFrame):
+def _run_fifo(trades: pd.DataFrame, matches: list | None = None):
     """Shared FIFO lot-tracking loop, used by both compute_fifo_realized_pl and
     compute_current_positions so the lot mechanics aren't duplicated between
     them. Returns (realized_rows, lots) where lots is the ending per-symbol
@@ -86,17 +86,24 @@ def _run_fifo(trades: pd.DataFrame):
 
     Mirrors compute_realized_pl's same-day ordering fix (corporate actions
     processed before regular trades on the same date) and its fallback branch
-    for unclassified nonzero-quantity entry types."""
+    for unclassified nonzero-quantity entry types.
+
+    V5.0 -- pass a list as `matches` to also get one dict per (sell, buy-lot) piece a
+    sell consumed (see compute_fifo_lot_matches). The lot book itself is unchanged
+    ([qty, cost_per_share]); the originating buy's id/date ride in a parallel deque
+    so every existing caller's results stay exactly the same."""
     tx = trades[trades["Symbol"].notna()].copy()
     tx["_entry_order"] = (tx["Entry Type"] == "Trade Entry").astype(int)
     tx = tx.sort_values(["Symbol", "Trade Date", "_entry_order"])
 
     lots = {}  # symbol -> deque of [qty, cost_per_share] lots, oldest first
+    origins = {}  # symbol -> deque of (buy id, buy date), parallel to lots
     rows = []
 
     for _, row in tx.iterrows():
         sym = row["Symbol"]
         book = lots.setdefault(sym, deque())
+        origin = origins.setdefault(sym, deque())
         entry_type = row["Entry Type"]
         side = row["Side"]
         quantity = row["Quantity"] if pd.notna(row["Quantity"]) else 0.0
@@ -110,13 +117,16 @@ def _run_fifo(trades: pd.DataFrame):
             # buy handling -- consistent treatment between the two functions.
             cost_per_share = (quantity * price + commission) / quantity if quantity else 0.0
             book.append([quantity, cost_per_share])
+            origin.append((row.get("id"), row["Trade Date"]))
         elif entry_type == "Trade Entry" and side == "sell":
             remaining = -quantity
             cost_removed = 0.0
+            pieces = []
             while remaining > 1e-9 and book:
                 lot_qty, lot_cost = book[0]
                 take = min(lot_qty, remaining)
                 cost_removed += take * lot_cost
+                pieces.append((take, take * lot_cost, origin[0]))
                 lot_qty -= take
                 remaining -= take
                 # V4.24.1 -- 1e-6, not 1e-9: a sell meant to close a position out
@@ -135,9 +145,23 @@ def _run_fifo(trades: pd.DataFrame):
                 # of a share.
                 if lot_qty <= 1e-6:
                     book.popleft()
+                    origin.popleft()
                 else:
                     book[0][0] = lot_qty
             realized = amount - cost_removed - commission
+            if matches is not None:
+                sold = -quantity
+                if remaining > 1e-9:  # sold more than the book held: no buy lot behind it
+                    pieces.append((remaining, 0.0, (None, pd.NaT)))
+                net_proceeds = amount - commission
+                for take, cost, (buy_id, buy_date) in pieces:
+                    share = take / sold if sold else 0.0
+                    matches.append({
+                        "Symbol": sym, "Sell Id": row.get("id"), "Sell Date": row["Trade Date"],
+                        "Buy Id": buy_id, "Buy Date": buy_date, "Quantity": take,
+                        "Cost": cost, "Proceeds": net_proceeds * share,
+                        "Realized P/L": net_proceeds * share - cost,
+                    })
         elif entry_type == "Stock Split":
             if quantity < 0:
                 pass  # REMOVE row: no-op, wait for the paired ADD row
@@ -149,12 +173,21 @@ def _run_fifo(trades: pd.DataFrame):
                     lot[1] = (lot[1] / ratio) if ratio else 0.0
         elif entry_type == "ReOrg CA":
             realized = 0.0 - sum(q * c for q, c in book)
+            if matches is not None:
+                for (q, c), (buy_id, buy_date) in zip(book, origin):
+                    matches.append({
+                        "Symbol": sym, "Sell Id": row.get("id"), "Sell Date": row["Trade Date"],
+                        "Buy Id": buy_id, "Buy Date": buy_date, "Quantity": q,
+                        "Cost": q * c, "Proceeds": 0.0, "Realized P/L": -q * c,
+                    })
             book.clear()
+            origin.clear()
         elif quantity:
             # Same fallback as compute_realized_pl: fold in an unclassified
             # nonzero-quantity row (e.g. a rights-offering distribution) as its
             # own lot at whatever cost the row shows, instead of dropping it.
             book.append([quantity, price])
+            origin.append((row.get("id"), row["Trade Date"]))
 
         if realized != 0:
             rows.append({
@@ -190,6 +223,29 @@ def compute_fifo_realized_pl(trades: pd.DataFrame) -> pd.DataFrame:
     # a literal None cell instead of NaN, and Streamlit's NumberColumn then renders that as
     # the text "None" instead of leaving it blank.
     df["Realized P/L"] = df["Realized P/L"].astype(float)
+    return df
+
+
+MATCH_COLUMNS = [
+    "Symbol", "Sell Id", "Sell Date", "Buy Id", "Buy Date", "Quantity", "Cost", "Proceeds", "Realized P/L",
+]
+
+
+def compute_fifo_lot_matches(trades: pd.DataFrame) -> pd.DataFrame:
+    """V5.0 -- which buy lot(s) each sell drew down, one row per (sell, buy lot) piece:
+    Symbol, Sell Id/Date, Buy Id/Date, Quantity, Cost, Proceeds (net of the sell's
+    commission, split pro rata by quantity) and Realized P/L (= Proceeds - Cost).
+
+    Same FIFO run as compute_fifo_realized_pl, so per sell the pieces' Realized P/L
+    sums to that function's figure. Thai tax counts gains per transaction with no
+    loss offset; this is the lot-level trail behind each gain ("sell #X <- buy #Y").
+    A ReOrg CA shows up as pieces with zero proceeds; a sell with no open lot behind
+    it gets a piece with an empty Buy Id."""
+    matches = []
+    _run_fifo(trades, matches=matches)
+    df = pd.DataFrame(matches, columns=MATCH_COLUMNS)
+    for col in ("Sell Id", "Buy Id", "Quantity", "Cost", "Proceeds", "Realized P/L"):
+        df[col] = df[col].astype(float)
     return df
 
 

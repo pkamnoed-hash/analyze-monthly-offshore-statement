@@ -54,7 +54,9 @@ SCHEMA_STATEMENTS = [
         source      TEXT NOT NULL DEFAULT 'manual',
         reconciled_month TEXT,
         notes       TEXT,
-        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        gross_amount    REAL,
+        withholding_tax REAL
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_dividends_symbol_date ON dividends(symbol, trade_date)",
@@ -222,6 +224,130 @@ SCHEMA_STATEMENTS = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_option_trades_symbol_date ON option_trades(symbol, trade_date)",
+    # V5.0 -- money in/out of the Alpaca account (xlsx "Deposits & Withdrawals"). Only
+    # deposit/withdrawal rows are principal movements; wht_refund (an NRA withholding
+    # refund, which reduces the dividend tax credit) and credit rows are kept, not dropped,
+    # so nothing in the statement is lost. external_id makes re-imports a no-op.
+    """
+    CREATE TABLE IF NOT EXISTS cash_movements (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        trade_date      TEXT NOT NULL,
+        kind            TEXT NOT NULL CHECK(kind IN ('deposit','withdrawal','wht_refund','credit','other')),
+        amount_usd      REAL NOT NULL,
+        ref_code        TEXT,
+        external_id     TEXT NOT NULL UNIQUE,
+        description     TEXT,
+        account_last4   TEXT,
+        statement_month TEXT,
+        evidence_path   TEXT,
+        source          TEXT NOT NULL DEFAULT 'xlsx',
+        created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_cash_movements_date ON cash_movements(trade_date)",
+    # V5.0 -- Thai bank statement lines (KKP Save/FCD/Nern PDFs), the evidence chain for
+    # principal (Save THB -> FCD USD -> Alpaca). external_id is built from the line itself
+    # (account|date|direction|amount|balance), not the file, because KKP statements overlap
+    # in period -- the same line seen in two files is stored once.
+    """
+    CREATE TABLE IF NOT EXISTS bank_movements (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        account        TEXT NOT NULL CHECK(account IN ('save','fcd','nern')),
+        account_last4  TEXT NOT NULL,
+        currency       TEXT NOT NULL,
+        trade_date     TEXT NOT NULL,
+        direction      TEXT NOT NULL CHECK(direction IN ('in','out')),
+        amount         REAL NOT NULL,
+        balance        REAL,
+        code           TEXT,
+        description    TEXT,
+        channel        TEXT,
+        external_id    TEXT NOT NULL UNIQUE,
+        evidence_path  TEXT,
+        source         TEXT NOT NULL DEFAULT 'pdf',
+        created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_bank_movements_acct_date ON bank_movements(account, trade_date)",
+    # V5.0 B9 -- daily FX history (USD->THB). One row per date per source, so an interim
+    # source and the official BOT series can sit side by side; callers pick the source.
+    """
+    CREATE TABLE IF NOT EXISTS fx_rates (
+        rate_date   TEXT NOT NULL,
+        base        TEXT NOT NULL,
+        quote       TEXT NOT NULL,
+        rate        REAL NOT NULL,
+        source      TEXT NOT NULL,
+        rate_type   TEXT,
+        fetched_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (rate_date, base, quote, source)
+    )
+    """,
+    # V5.0 B10 -- the user's decision on an item the principal matcher could not link
+    # (side = principal_match item side, e.g. 'alpaca_deposit' / 'save_out'). Never guessed.
+    """
+    CREATE TABLE IF NOT EXISTS review_resolutions (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_side      TEXT NOT NULL,
+        item_id        INTEGER NOT NULL,
+        resolution     TEXT NOT NULL CHECK(resolution IN ('principal','not_stock','awaiting_docs')),
+        note           TEXT,
+        evidence_path  TEXT,
+        updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(item_side, item_id)
+    )
+    """,
+    # V5.0 B7 -- money leaving Alpaca (rule ข: counts as brought into Thailand) and the
+    # lots it is taken from. Remaining per lot is computed, never stored, so deleting a
+    # money_out row (and its allocations) hands the amount back to the lots.
+    """
+    CREATE TABLE IF NOT EXISTS money_out (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        out_date          TEXT NOT NULL,
+        kind              TEXT NOT NULL CHECK(kind IN ('remit','nern_card','other')),
+        amount_usd        REAL NOT NULL CHECK(amount_usd > 0),
+        fx_rate           REAL,
+        fx_source         TEXT,
+        destination       TEXT,
+        cash_movement_id  INTEGER,
+        rule              TEXT,
+        evidence_path     TEXT,
+        note              TEXT,
+        created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS money_out_allocations (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        money_out_id  INTEGER NOT NULL REFERENCES money_out(id) ON DELETE CASCADE,
+        lot_id        TEXT NOT NULL,
+        amount_usd    REAL NOT NULL CHECK(amount_usd > 0),
+        UNIQUE(money_out_id, lot_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_money_out_alloc_lot ON money_out_allocations(lot_id)",
+    # V5.0 B8 -- card spending, deliberately loose (real Nern card fields unknown yet):
+    # core fields + raw_text + extra_json. tax_case from core/card_spend.classify_card_txn.
+    # money_out_id links a 'review' row the user decides to count as money out.
+    """
+    CREATE TABLE IF NOT EXISTS card_transactions (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        txn_date         TEXT NOT NULL,
+        amount           REAL NOT NULL,
+        currency         TEXT NOT NULL,
+        funding_account  TEXT,
+        merchant         TEXT,
+        country          TEXT,
+        tax_case         TEXT NOT NULL CHECK(tax_case IN ('no_tax_event','review','not_remittance')),
+        external_id      TEXT NOT NULL UNIQUE,
+        raw_text         TEXT,
+        extra_json       TEXT,
+        evidence_path    TEXT,
+        money_out_id     INTEGER,
+        source           TEXT NOT NULL DEFAULT 'manual',
+        created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
 ]
 
 # reference_lines shipped in v4.4 without captured_side/passed_at, added in v4.4.1 for
@@ -268,6 +394,22 @@ def _migrate_fundamentals_cache_columns(c):
             c.execute(statement)
 
 
+# V5.0 -- dividends shipped with net_amount only. Thai tax needs the gross amount and the
+# US withholding (a DTA credit), so both are stored alongside net. Nullable: rows saved
+# before V5.0 keep NULL until scripts/backfill_dividend_gross.py fills them from the xlsx.
+_DIVIDENDS_MIGRATION_COLUMNS = {
+    "gross_amount": "ALTER TABLE dividends ADD COLUMN gross_amount REAL",
+    "withholding_tax": "ALTER TABLE dividends ADD COLUMN withholding_tax REAL",
+}
+
+
+def _migrate_dividends_columns(c):
+    existing = {row[1] for row in c.execute("PRAGMA table_info(dividends)").fetchall()}
+    for column, statement in _DIVIDENDS_MIGRATION_COLUMNS.items():
+        if column not in existing:
+            c.execute(statement)
+
+
 def _migrate_symbol_types_open_category(c):
     """symbol_types.allocation_type was CHECK-constrained to exactly ('Dividend',
     'Growth') in V2.1. Relaxed (Target Allocation Tracker) to accept any category
@@ -298,7 +440,9 @@ TRADE_COLUMNS = [
     "amount", "commission", "vat", "reserved_fee", "fee_rebate", "order_id", "order_type",
     "source", "notes",
 ]
-DIVIDEND_COLUMNS = ["trade_date", "symbol", "entry_type", "net_amount", "source", "notes"]
+DIVIDEND_COLUMNS = [
+    "trade_date", "symbol", "entry_type", "net_amount", "source", "notes", "gross_amount", "withholding_tax",
+]
 OPTION_TRADE_COLUMNS = [
     "trade_date", "symbol", "underlying", "option_type", "strike", "expiration_date",
     "side", "position_effect", "contracts", "price", "amount", "commission", "vat",
@@ -343,14 +487,14 @@ def _sql_literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _read_sql(c, query):
+def _read_sql(c, query, params=()):
     """Manual fetch instead of pd.read_sql_query(query, c) -- pandas only special-cases
     a stdlib sqlite3.Connection or a SQLAlchemy connectable, and a libsql.Connection is
     neither, so this stays portable across both the real Turso connection and the
     in-memory sqlite3 connections tests inject."""
     import pandas as pd
 
-    cur = c.execute(query)
+    cur = c.execute(query, tuple(params))
     columns = [d[0] for d in cur.description]
     return pd.DataFrame(cur.fetchall(), columns=columns)
 
@@ -362,6 +506,7 @@ def init_db(conn=None):
     _migrate_reference_lines_columns(c)
     _migrate_symbol_types_open_category(c)
     _migrate_fundamentals_cache_columns(c)
+    _migrate_dividends_columns(c)
     c.commit()
     if should_close:
         c.close()
@@ -439,13 +584,288 @@ def insert_trades_bulk(rows: list, conn=None):
 
 
 def insert_dividend(
-    *, trade_date, entry_type, net_amount, symbol=None, source="manual", notes=None, conn=None,
+    *, trade_date, entry_type, net_amount, symbol=None, source="manual", notes=None,
+    gross_amount=None, withholding_tax=None, conn=None,
 ):
     insert_dividends_bulk(
         [{"trade_date": trade_date, "symbol": symbol, "entry_type": entry_type,
-          "net_amount": net_amount, "source": source, "notes": notes}],
+          "net_amount": net_amount, "source": source, "notes": notes,
+          "gross_amount": gross_amount, "withholding_tax": withholding_tax}],
         conn=conn,
     )
+
+
+CASH_MOVEMENT_COLUMNS = [
+    "trade_date", "kind", "amount_usd", "ref_code", "external_id", "description",
+    "account_last4", "statement_month", "evidence_path", "source",
+]
+
+
+def insert_cash_movements(rows: list, conn=None):
+    """V5.0 -- INSERT OR IGNORE on external_id, so importing the same statement twice
+    adds nothing. One transaction. Returns how many rows were actually added."""
+    return _insert_or_ignore("cash_movements", CASH_MOVEMENT_COLUMNS, rows, conn)
+
+
+BANK_MOVEMENT_COLUMNS = [
+    "account", "account_last4", "currency", "trade_date", "direction", "amount", "balance",
+    "code", "description", "channel", "external_id", "evidence_path", "source",
+]
+
+
+def insert_bank_movements(rows: list, conn=None):
+    """V5.0 -- same INSERT OR IGNORE contract as insert_cash_movements."""
+    return _insert_or_ignore("bank_movements", BANK_MOVEMENT_COLUMNS, rows, conn)
+
+
+def fetch_bank_movements(conn=None):
+    import pandas as pd
+
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM bank_movements ORDER BY account, trade_date, id")
+    if should_close:
+        c.close()
+    df["trade_date"] = pd.to_datetime(df["trade_date"])
+    return df
+
+
+FX_RATE_COLUMNS = ["rate_date", "base", "quote", "rate", "source", "rate_type"]
+
+
+def upsert_fx_rates(rows: list, conn=None):
+    """V5.0 B9 -- insert or refresh (a source can revise a recent day). Returns len(rows)."""
+    c, should_close = _with_connection(conn)
+    try:
+        # Multi-row VALUES in chunks: one round trip per chunk instead of per row
+        # (a remote Turso executemany of ~1,000 rows otherwise takes minutes).
+        for i in range(0, len(rows), 100):
+            chunk = rows[i:i + 100]
+            values = ",".join("(?,?,?,?,?,?)" for _ in chunk)
+            c.execute(
+                f"INSERT INTO fx_rates (rate_date, base, quote, rate, source, rate_type) VALUES {values} "
+                "ON CONFLICT(rate_date, base, quote, source) DO UPDATE SET rate=excluded.rate, "
+                "rate_type=excluded.rate_type, fetched_at=datetime('now')",
+                [r.get(col) for r in chunk for col in FX_RATE_COLUMNS],
+            )
+        c.commit()
+        return len(rows)
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
+
+
+def fetch_fx_rates(base="USD", quote="THB", source=None, conn=None):
+    import pandas as pd
+
+    c, should_close = _with_connection(conn)
+    sql = "SELECT * FROM fx_rates WHERE base=? AND quote=?"
+    params = [base, quote]
+    if source:
+        sql += " AND source=?"
+        params.append(source)
+    df = _read_sql(c, sql + " ORDER BY rate_date", params)
+    if should_close:
+        c.close()
+    df["rate_date"] = pd.to_datetime(df["rate_date"])
+    return df
+
+
+def set_review_resolution(item_side, item_id, resolution, note=None, evidence_path=None, conn=None):
+    """V5.0 B10 -- upsert the user's decision on one unmatched item."""
+    c, should_close = _with_connection(conn)
+    c.execute(
+        "INSERT INTO review_resolutions (item_side, item_id, resolution, note, evidence_path) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(item_side, item_id) DO UPDATE SET resolution=excluded.resolution, note=excluded.note, "
+        "evidence_path=excluded.evidence_path, updated_at=datetime('now')",
+        (item_side, int(item_id), resolution, note, evidence_path),
+    )
+    c.commit()
+    if should_close:
+        c.close()
+
+
+def clear_review_resolution(item_side, item_id, conn=None):
+    c, should_close = _with_connection(conn)
+    c.execute("DELETE FROM review_resolutions WHERE item_side=? AND item_id=?", (item_side, int(item_id)))
+    c.commit()
+    if should_close:
+        c.close()
+
+
+def fetch_review_resolutions(conn=None):
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM review_resolutions ORDER BY item_side, item_id")
+    if should_close:
+        c.close()
+    return df
+
+
+MONEY_OUT_COLUMNS = ["out_date", "kind", "amount_usd", "fx_rate", "fx_source", "destination",
+                     "cash_movement_id", "rule", "evidence_path", "note"]
+
+
+class LockedYearError(ValueError):
+    """The money-out's tax year is already filed (ภ.ง.ด.90 submitted) -- read-only."""
+
+
+def save_money_out(record: dict, allocations: list, money_out_id=None, filed_years=(), conn=None):
+    """V5.0 B7 -- insert (or, with money_out_id, replace) one money-out row plus its
+    allocations in ONE transaction. Validation of the amounts is the caller's job
+    (core/money_out.validate_allocation, against freshly-fetched lots/allocations);
+    this only enforces the filed-year lock. Returns the money_out id."""
+    c, should_close = _with_connection(conn)
+    try:
+        years = {int(str(record["out_date"])[:4])}
+        if money_out_id is not None:
+            old = c.execute("SELECT out_date FROM money_out WHERE id=?", (int(money_out_id),)).fetchone()
+            if old is None:
+                raise ValueError(f"money_out {money_out_id} not found")
+            years.add(int(str(old[0])[:4]))
+        if years & set(filed_years):
+            raise LockedYearError(f"tax year {sorted(years & set(filed_years))} already filed")
+        values = [record.get(col) for col in MONEY_OUT_COLUMNS]
+        if money_out_id is None:
+            cur = c.execute(
+                f"INSERT INTO money_out ({','.join(MONEY_OUT_COLUMNS)}) VALUES ({','.join('?' for _ in MONEY_OUT_COLUMNS)})",
+                values,
+            )
+            mid = cur.lastrowid
+        else:
+            mid = int(money_out_id)
+            c.execute(f"UPDATE money_out SET {','.join(f'{col}=?' for col in MONEY_OUT_COLUMNS)} WHERE id=?",
+                      values + [mid])
+            c.execute("DELETE FROM money_out_allocations WHERE money_out_id=?", (mid,))
+        for a in allocations:
+            c.execute("INSERT INTO money_out_allocations (money_out_id, lot_id, amount_usd) VALUES (?,?,?)",
+                      (mid, a["lot_id"], float(a["amount_usd"])))
+        c.commit()
+        return mid
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
+
+
+def delete_money_out(money_out_id, filed_years=(), conn=None):
+    """Deletes the row and its allocations (explicitly -- SQLite only cascades with
+    PRAGMA foreign_keys on). The lots get the amount back automatically."""
+    c, should_close = _with_connection(conn)
+    try:
+        row = c.execute("SELECT out_date FROM money_out WHERE id=?", (int(money_out_id),)).fetchone()
+        if row is None:
+            return
+        if int(str(row[0])[:4]) in set(filed_years):
+            raise LockedYearError(f"tax year {str(row[0])[:4]} already filed")
+        c.execute("DELETE FROM money_out_allocations WHERE money_out_id=?", (int(money_out_id),))
+        c.execute("DELETE FROM money_out WHERE id=?", (int(money_out_id),))
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
+
+
+def fetch_money_out(conn=None):
+    import pandas as pd
+
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM money_out ORDER BY out_date, id")
+    if should_close:
+        c.close()
+    df["out_date"] = pd.to_datetime(df["out_date"])
+    return df
+
+
+def fetch_money_out_allocations(conn=None):
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM money_out_allocations ORDER BY money_out_id, id")
+    if should_close:
+        c.close()
+    return df
+
+
+def insert_card_transactions(rows: list, conn=None):
+    """V5.0 B8 -- rows from core/card_spend.card_row; INSERT OR IGNORE on external_id."""
+    from core.card_spend import CARD_COLUMNS
+
+    return _insert_or_ignore("card_transactions", CARD_COLUMNS, rows, conn)
+
+
+def fetch_card_transactions(conn=None):
+    import pandas as pd
+
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM card_transactions ORDER BY txn_date, id")
+    if should_close:
+        c.close()
+    df["txn_date"] = pd.to_datetime(df["txn_date"])
+    return df
+
+
+def _insert_or_ignore(table: str, columns: list, rows: list, conn=None):
+    """Counts via before/after COUNT(*) -- libsql's rowcount is not reliable for
+    INSERT OR IGNORE batches."""
+    c, should_close = _with_connection(conn)
+    try:
+        before = c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        placeholders = ",".join("?" for _ in columns)
+        c.executemany(
+            f"INSERT OR IGNORE INTO {table} ({','.join(columns)}) VALUES ({placeholders})",
+            [[row.get(col) for col in columns] for row in rows],
+        )
+        after = c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        c.commit()
+        return after - before
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
+
+
+def fetch_cash_movements(conn=None):
+    import pandas as pd
+
+    c, should_close = _with_connection(conn)
+    df = _read_sql(c, "SELECT * FROM cash_movements ORDER BY trade_date, id")
+    if should_close:
+        c.close()
+    df["trade_date"] = pd.to_datetime(df["trade_date"])
+    return df
+
+
+def update_dividend_gross_withholding(updates: list, conn=None):
+    """V5.0 backfill -- `updates` is a list of (id, gross_amount, withholding_tax).
+    Only fills rows whose gross_amount is still NULL, so re-running never overwrites a
+    value already stored (e.g. one typed on Record Dividend). One transaction.
+    Returns the number of rows changed."""
+    c, should_close = _with_connection(conn)
+    try:
+        # Counted from the table, not cursor.rowcount, which libsql doesn't report reliably.
+        count_null = "SELECT COUNT(*) FROM dividends WHERE gross_amount IS NULL"
+        before = c.execute(count_null).fetchone()[0]
+        for row_id, gross, withholding in updates:
+            c.execute(
+                "UPDATE dividends SET gross_amount = ?, withholding_tax = ? WHERE id = ? AND gross_amount IS NULL",
+                (gross, withholding, row_id),
+            )
+        after = c.execute(count_null).fetchone()[0]
+        c.commit()
+        return before - after
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
 
 
 def insert_dividends_bulk(rows: list, conn=None):
