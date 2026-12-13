@@ -4,12 +4,12 @@ import html
 
 import streamlit as st
 
-STATUS_COLORS = {  # status -> (background, text)
-    "principal": ("#E3EEFB", "#123E75"),
-    "taxable": ("#FFF3D6", "#7A4A00"),
-    "exempt": ("#E9ECEF", "#343A40"),
-    "review": ("#FDECEA", "#8C1D18"),
-    "loss": ("#F3E8FD", "#4A1D7A"),
+STATUS_COLORS = {  # status -> (background, text); solid hues so they read on dark and light themes
+    "principal": ("#2F80ED", "#FFFFFF"),  # blue
+    "review": ("#E5484D", "#FFFFFF"),     # red
+    "taxable": ("#F5A623", "#1A1A1A"),    # orange
+    "exempt": ("#8B95A1", "#FFFFFF"),     # gray
+    "loss": ("#8E4EC6", "#FFFFFF"),       # purple
 }
 
 DISCLAIMER = "เครื่องมือช่วยจัดเตรียมข้อมูล ไม่ใช่คำแนะนำภาษี — ควรให้ผู้เชี่ยวชาญตรวจก่อนยื่นจริง"
@@ -35,11 +35,11 @@ def status_bar(parts: list[tuple[str, str, float]]):
             continue
         bg, fg = STATUS_COLORS[status]
         pct = amount / total * 100
-        segs.append(f"<div style='width:{pct:.2f}%;background:{bg};border-right:1px solid #fff'></div>")
+        segs.append(f"<div style='width:{pct:.2f}%;background:{bg};border-right:2px solid rgba(0,0,0,.35)'></div>")
         legend.append(f"<span style='margin-right:16px'>{badge(status, label)} "
                       f"&#36;{amount:,.2f} ({pct:.1f}%)</span>")
     st.markdown(
-        "<div style='display:flex;height:18px;border-radius:6px;overflow:hidden;border:1px solid #ddd'>"
+        "<div style='display:flex;height:26px;border-radius:6px;overflow:hidden'>"
         + "".join(segs) + "</div><div style='margin-top:6px;font-size:0.9em'>" + "".join(legend) + "</div>",
         unsafe_allow_html=True,
     )

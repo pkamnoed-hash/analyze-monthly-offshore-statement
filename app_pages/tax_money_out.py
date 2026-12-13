@@ -7,9 +7,8 @@ from core import db, fx_rates
 from core import money_out as mo
 from core import tax_view as tv
 
-# Tax years already filed (ภ.ง.ด.90 submitted) are read-only. V5.1's Tax Year page will
-# store this; until then nothing is locked.
-FILED_YEARS: set = set()
+# Tax years already filed (ภ.ง.ด.90 submitted, marked on the Tax Year page) are read-only.
+FILED_YEARS: set = cached_db.filed_years()
 
 st.title("Money Out — บันทึกเงินออก")
 st.caption(
@@ -110,7 +109,7 @@ taxable_usd = by_status.get("taxable", 0.0)
 s1, s2, s3, s4 = st.columns(4)
 s1.metric("ยอดตัดรวม / ยอดเงินออก (USD)", f"{total:,.2f} / {amount:,.2f}")
 s2.metric("เงินต้น", f"${by_status.get('principal', 0.0):,.2f}")
-s3.metric("ยกเว้น (ก่อน 2567)", f"${by_status.get('exempt', 0.0):,.2f}")
+s3.metric("ไม่ต้องยื่น", f"${by_status.get('exempt', 0.0):,.2f}")
 if kind == "nern_card":
     s4.metric("กำไร/ปันผลที่ใช้ (ยังไม่ต้องยื่น)", f"${taxable_usd:,.2f}")
     s4.caption("ใช้ในต่างประเทศ — ยังไม่เปิดสวิตช์ภาษี")

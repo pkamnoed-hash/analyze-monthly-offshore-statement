@@ -19,7 +19,7 @@ import pandas as pd
 from core import money_out as mo
 
 STATUS_LABEL = {
-    "principal": "เงินต้น", "review": "รอตรวจสอบ", "exempt": "ยกเว้น (ก่อน 2567)",
+    "principal": "เงินต้น", "review": "รอตรวจสอบ", "exempt": "ไม่ต้องยื่น (ก่อน 2567 / คืนทุน / คืนภาษี)",
     "taxable": "ต้องยื่นเมื่อโอน", "loss": "ขาดทุน (ไม่หักลบ)",
 }
 KIND_LABEL = {
@@ -36,7 +36,9 @@ def lot_status(row) -> str:
         return "principal" if mo._is_proven(row.get("evidence")) else "review"
     if not row["allocatable"]:
         return "loss"
-    return "exempt" if row["arose_before_2024"] else "taxable"
+    if row["arose_before_2024"] or not row.get("taxable_on_remit", True):
+        return "exempt"
+    return "taxable"
 
 
 def ledger_table(lots: pd.DataFrame, allocations: pd.DataFrame) -> pd.DataFrame:

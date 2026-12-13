@@ -1,5 +1,17 @@
 # Changelog
 
+## New: Tax Year page -- prepare a ภ.ง.ด.90 filing (v5.1)
+
+- A new **Tax Year** page under Tax, one year at a time, in six tabs: pick
+  the lots to declare (with select all / deselect all and a running total),
+  a document checklist with Dropbox links, a tax estimate for your bracket
+  (foreign tax credit included), a "what if I transfer" simulation, an Excel
+  export with the ภ.ง.ด.90 lines, and a list of documents still to request.
+- Mark a year as filed and Money Out locks that year so nothing changes by
+  accident.
+- Clearer colours on the Tax pages, readable in dark mode.
+- A helper for preparing data, not tax advice.
+
 ## New: Tax menu -- track foreign-stock tax money (v5.0)
 
 - A new **Tax** section in the sidebar with three pages: **Tax Dashboard**,

@@ -348,6 +348,57 @@ SCHEMA_STATEMENTS = [
         created_at       TEXT NOT NULL DEFAULT (datetime('now'))
     )
     """,
+    # V5.1 -- Tax Year workspace. One row per calendar tax year the user has touched:
+    # the top marginal rate picked for the estimate, and the filing date once
+    # ภ.ง.ด.90 is submitted (that year's money-outs become read-only).
+    """
+    CREATE TABLE IF NOT EXISTS tax_years (
+        tax_year    INTEGER PRIMARY KEY,
+        top_rate    REAL,
+        filed_date  TEXT,
+        note        TEXT,
+        updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    # Allocations the user leaves OUT of a year's filing (default: every taxable one is in).
+    """
+    CREATE TABLE IF NOT EXISTS tax_year_exclusions (
+        allocation_id  INTEGER PRIMARY KEY,
+        tax_year       INTEGER NOT NULL,
+        note           TEXT,
+        created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    # User overrides on the generated document checklist (status + Dropbox path).
+    """
+    CREATE TABLE IF NOT EXISTS tax_checklist (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        tax_year       INTEGER NOT NULL,
+        item_key       TEXT NOT NULL,
+        status         TEXT NOT NULL CHECK(status IN ('have','missing','optional')),
+        evidence_path  TEXT,
+        note           TEXT,
+        updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(tax_year, item_key)
+    )
+    """,
+    # Missing documents asked for (bank statements, Form 1042-S, ...).
+    """
+    CREATE TABLE IF NOT EXISTS doc_requests (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        document       TEXT NOT NULL,
+        period         TEXT,
+        use_for        TEXT,
+        request_from   TEXT,
+        channel        TEXT,
+        requested_on   TEXT,
+        status         TEXT NOT NULL DEFAULT 'not_requested'
+                       CHECK(status IN ('not_requested','requested','received')),
+        evidence_path  TEXT,
+        note           TEXT,
+        created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
 ]
 
 # reference_lines shipped in v4.4 without captured_side/passed_at, added in v4.4.1 for
@@ -807,6 +858,136 @@ def fetch_card_transactions(conn=None):
         c.close()
     df["txn_date"] = pd.to_datetime(df["txn_date"])
     return df
+
+
+# ---------------------------------------------------------------------------
+# V5.1 -- Tax Year workspace
+# ---------------------------------------------------------------------------
+
+def _run(sql, params=(), conn=None):
+    c, should_close = _with_connection(conn)
+    try:
+        c.execute(sql, params)
+        c.commit()
+    finally:
+        if should_close:
+            c.close()
+
+
+def _fetch(sql, conn=None):
+    c, should_close = _with_connection(conn)
+    try:
+        return _read_sql(c, sql)
+    finally:
+        if should_close:
+            c.close()
+
+
+def fetch_tax_years(conn=None):
+    return _fetch("SELECT * FROM tax_years ORDER BY tax_year", conn)
+
+
+def set_tax_year_rate(tax_year, top_rate, conn=None):
+    _run("INSERT INTO tax_years (tax_year, top_rate) VALUES (?,?) ON CONFLICT(tax_year) DO UPDATE SET "
+         "top_rate=excluded.top_rate, updated_at=datetime('now')", (int(tax_year), float(top_rate)), conn)
+
+
+def set_tax_year_filed(tax_year, filed_date, conn=None):
+    """filed_date None = un-file (the year becomes editable again)."""
+    _run("INSERT INTO tax_years (tax_year, filed_date) VALUES (?,?) ON CONFLICT(tax_year) DO UPDATE SET "
+         "filed_date=excluded.filed_date, updated_at=datetime('now')",
+         (int(tax_year), None if filed_date is None else str(filed_date)[:10]), conn)
+
+
+def filed_years(conn=None) -> set:
+    df = fetch_tax_years(conn)
+    if df.empty:
+        return set()
+    return {int(y) for y in df.loc[df["filed_date"].notna(), "tax_year"]}
+
+
+def fetch_tax_year_exclusions(conn=None):
+    return _fetch("SELECT * FROM tax_year_exclusions ORDER BY tax_year, allocation_id", conn)
+
+
+def set_tax_year_exclusion(allocation_id, tax_year, excluded: bool, note=None, conn=None):
+    if excluded:
+        _run("INSERT INTO tax_year_exclusions (allocation_id, tax_year, note) VALUES (?,?,?) "
+             "ON CONFLICT(allocation_id) DO UPDATE SET tax_year=excluded.tax_year, note=excluded.note",
+             (int(allocation_id), int(tax_year), note), conn)
+    else:
+        _run("DELETE FROM tax_year_exclusions WHERE allocation_id=?", (int(allocation_id),), conn)
+
+
+def replace_tax_year_exclusions(tax_year, allocation_ids, conn=None):
+    """Make `allocation_ids` the complete set left out of `tax_year`'s filing, in one
+    transaction (one round trip per 100 rows -- Turso is slow per statement)."""
+    ids = sorted({int(a) for a in allocation_ids})
+    c, should_close = _with_connection(conn)
+    try:
+        c.execute("DELETE FROM tax_year_exclusions WHERE tax_year=?", (int(tax_year),))
+        for i in range(0, len(ids), 100):
+            chunk = ids[i:i + 100]
+            c.execute("INSERT OR REPLACE INTO tax_year_exclusions (allocation_id, tax_year) VALUES "
+                      + ", ".join("(?, ?)" for _ in chunk), [v for a in chunk for v in (a, int(tax_year))])
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        if should_close:
+            c.close()
+
+
+def fetch_tax_checklist(conn=None):
+    return _fetch("SELECT * FROM tax_checklist ORDER BY tax_year, item_key", conn)
+
+
+def set_tax_checklist_item(tax_year, item_key, status, evidence_path=None, note=None, conn=None):
+    _run("INSERT INTO tax_checklist (tax_year, item_key, status, evidence_path, note) VALUES (?,?,?,?,?) "
+         "ON CONFLICT(tax_year, item_key) DO UPDATE SET status=excluded.status, "
+         "evidence_path=excluded.evidence_path, note=excluded.note, updated_at=datetime('now')",
+         (int(tax_year), item_key, status, evidence_path or None, note), conn)
+
+
+def clear_tax_checklist_item(tax_year, item_key, conn=None):
+    _run("DELETE FROM tax_checklist WHERE tax_year=? AND item_key=?", (int(tax_year), item_key), conn)
+
+
+DOC_REQUEST_COLUMNS = ["document", "period", "use_for", "request_from", "channel", "requested_on",
+                       "status", "evidence_path", "note"]
+
+
+def fetch_doc_requests(conn=None):
+    return _fetch("SELECT * FROM doc_requests ORDER BY id", conn)
+
+
+def save_doc_request(record: dict, request_id=None, conn=None):
+    """Insert (request_id None) or update one request; returns its id."""
+    vals = [record.get(k) for k in DOC_REQUEST_COLUMNS]
+    if vals[DOC_REQUEST_COLUMNS.index("status")] is None:
+        vals[DOC_REQUEST_COLUMNS.index("status")] = "not_requested"
+    c, should_close = _with_connection(conn)
+    try:
+        if request_id is None:
+            cur = c.execute(f"INSERT INTO doc_requests ({', '.join(DOC_REQUEST_COLUMNS)}) "
+                            f"VALUES ({', '.join('?' * len(DOC_REQUEST_COLUMNS))})", vals)
+            new_id = cur.lastrowid
+            if not new_id:
+                new_id = c.execute("SELECT MAX(id) FROM doc_requests").fetchone()[0]
+        else:
+            c.execute(f"UPDATE doc_requests SET {', '.join(k + '=?' for k in DOC_REQUEST_COLUMNS)} WHERE id=?",
+                      vals + [int(request_id)])
+            new_id = int(request_id)
+        c.commit()
+        return int(new_id)
+    finally:
+        if should_close:
+            c.close()
+
+
+def delete_doc_request(request_id, conn=None):
+    _run("DELETE FROM doc_requests WHERE id=?", (int(request_id),), conn)
 
 
 def _insert_or_ignore(table: str, columns: list, rows: list, conn=None):

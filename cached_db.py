@@ -307,3 +307,21 @@ def invalidate_tax_base():
 
 def invalidate_money_out():
     cached_money_out.clear()
+
+
+# V5.1 -- Tax Year workspace state (small tables; cleared on every write from the page).
+# Short TTL so a write from another process (a script, a test, another browser
+# session on a different server) is never shown stale for long.
+@st.cache_data(ttl=60)
+def cached_tax_year_state():
+    return {"years": db.fetch_tax_years(), "exclusions": db.fetch_tax_year_exclusions(),
+            "checklist": db.fetch_tax_checklist(), "requests": db.fetch_doc_requests()}
+
+
+def invalidate_tax_year_state():
+    cached_tax_year_state.clear()
+
+
+def filed_years() -> set:
+    y = cached_tax_year_state()["years"]
+    return set() if y.empty else {int(v) for v in y.loc[y["filed_date"].notna(), "tax_year"]}

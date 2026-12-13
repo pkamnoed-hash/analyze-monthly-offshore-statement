@@ -5409,6 +5409,48 @@ no loss offset; dividend WHT is a DTA credit.
 - Dashboard probably double-counts ~6 option trades (in both `trades` and
   `option_trades`) — pre-existing, not fixed here.
 
+## V5.1: Tax Year workspace
+
+**Status: shipped** (branch `v5.1-tax-year`, merged into `main`, tagged `v5.1`).
+
+One page per tax year that turns V5.0's money-out allocations into a ภ.ง.ด.90
+filing pack (features F7–F12 from the V5 plan), built to the mockup
+`TaxYear.dc.html` the user approved.
+
+- **Decisions taken while building (tell the user if questioned):** a US WHT
+  refund ("Income Reallocation") is not income; it reduces the DTA credit of
+  the previous year's dividends pro rata. Option gains and credits map to
+  40(8), marked "to confirm". The PDF document list became an Excel sheet.
+  Statute of limitations = filed date + 5 years; deadline = 31 Mar of the
+  following year.
+- Once a year is marked filed, Money Out refuses to change allocations in it.
+
+### Implementation
+
+- **New tables** (`core/db.py`, created by `init_db()`): `tax_years` (top
+  rate, filed date), `tax_year_exclusions` (lots the user unticks),
+  `tax_checklist` (document status + Dropbox path overrides), `doc_requests`
+  (missing-document tracker).
+- **Pure module** `core/tax_year.py`: per-year items with BOT rate and
+  dividend gross-up, year summary, tax estimate per bracket with the DTA
+  credit capped, pre-transfer simulation (principal-first vs profit-first),
+  checklist builder, alerts, ภ.ง.ด.90 lines, Excel export (5 sheets).
+- **Page** `app_pages/tax_year.py` ("Tax Year", 6 tabs): pick items (tick to
+  include, select/deselect all, live selected total, one save), document
+  checklist, estimate, simulation, export + mark filed, missing documents.
+  The selection table is an `st.fragment` so a tick reruns only the table.
+- `cached_db.cached_tax_year_state()` has `ttl=60`: a second process (e2e
+  run) changing the DB must not leave the app showing stale "filed" state.
+- Status colours on the Tax pages became solid hues (readable on dark theme).
+
+### Verification
+
+- 1013 unit tests + 6 Playwright e2e tests.
+- On dev with real data: partial-transfer simulation, a full filing
+  walkthrough for 2568 (checklist, estimate, Excel, mark filed locks Money
+  Out, unfile), select-all/batch-save timing (~3 s per save, no reload per
+  tick).
+
 ## Deferred / future
 
 - **A "view" link from Monitor Stocks straight into Company
