@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pandas as pd
 import plotly.express as px
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from app_pages.components.thb_ui import md, money, money_metric, with_thb
@@ -182,7 +182,7 @@ holdings = holdings.merge(
 
 
 def _pie(source_df, names_col, values_col, title):
-    fig = px.pie(source_df, names=names_col, values=values_col, title=title, hole=0.4)
+    fig = px.pie(source_df, names=names_col, values=values_col, title=te(title), hole=0.4)
     fig.update_traces(textposition="inside", textinfo="percent+label")
     st.plotly_chart(fig, use_container_width=True)
 

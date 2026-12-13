@@ -5487,6 +5487,31 @@ filing pack (features F7–F12 from the V5 plan), built to the mockup
 - V5.3: Thai/English switch (default English; Thai shows B.E. years; menu names and
   table headers stay English).
 
+## V5.3: Thai / English switch
+
+**Status: shipped** (branch `v5.3-language`, merged into `main`, tagged `v5.3`).
+
+- **Setup > Initial > Display**: pick English (default) or Thai; saved in `app_settings`
+  (key `language`), no new table. All 16 pages are translated: sentences, buttons,
+  captions, help, errors, chart titles. Thai shows years as B.E. (ม.ค. 2566); English
+  as A.D.
+- **Stays English on purpose:** menu names, tab names, table headers, metric labels,
+  finance words (Dividend, Rebalance, P/L ...). Date pickers and Excel exports keep
+  A.D. / Thai headers.
+- **How it works:** `core/i18n.py` (pure) + `core/i18n_th.py` (English -> Thai) +
+  `core/i18n_en.py` (Thai -> English, for the Tax pages written in Thai first).
+  `app_pages/components/i18n_ui.py` gives `t()`, `te()`, `tt()` and two `st` stand-ins
+  (`est` for English-source pages, `tst` for Tax pages) so f-string sentences are
+  matched by `{placeholder}` templates without rewriting every call.
+- **Not translated:** the Money Out allocation error messages (`core/money_out.py`),
+  stay English in both languages.
+
+### Verification
+
+- 1,775 tests (placeholder parity enforced for every translation); all 16 pages opened
+  in the harness in both languages with no exceptions; no Thai left on English pages
+  except the language name and the ภ.ง.ด.90 form name.
+
 ## Deferred / future
 
 - **A "view" link from Monitor Stocks straight into Company

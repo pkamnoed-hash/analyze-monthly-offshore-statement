@@ -1,7 +1,7 @@
 import os
 
 import pandas as pd
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from core import db, reconciliation

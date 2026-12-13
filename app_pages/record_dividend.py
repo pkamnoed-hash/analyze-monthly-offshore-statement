@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.i18n_ui import t
 from app_pages.components.thb_ui import md, money
 from core import db
 
@@ -16,12 +17,12 @@ def _blank_grid() -> pd.DataFrame:
 
 
 st.title("Record Dividend")
-st.caption(
+st.caption(t(
     "Enter one or more rows (e.g. several dividends posted the same day), then Save all rows. "
     "Gross Amount and Withholding Tax should match the two separate lines Dime! shows for each "
     "dividend -- Net is computed automatically. Leave Withholding Tax at 0 when there's no separate "
     "tax line (e.g. Capital Distribution). Leave Symbol blank for Interest."
-)
+))
 
 if "dividend_grid" not in st.session_state:
     st.session_state["dividend_grid"] = _blank_grid()
@@ -41,17 +42,16 @@ edited = st.data_editor(
         "Date": st.column_config.DateColumn("Date", required=True, default=pd.Timestamp.today().date()),
         "Symbol": st.column_config.SelectboxColumn(
             "Symbol", options=known_symbols,
-            help="Pick from symbols you've traded. Leave blank for Interest. "
-                 "If a symbol is missing, record its trade in Record Trade first.",
+            help=t("Pick from symbols you've traded. Leave blank for Interest. If a symbol is missing, record its trade in Record Trade first."),
         ),
         "Entry Type": st.column_config.SelectboxColumn("Entry Type", options=ENTRY_TYPES, required=True, default="Dividend"),
         "Gross Amount": st.column_config.NumberColumn(
             "Gross Amount", format="%.2f", required=True, default=0.0,
-            help="The dividend/distribution amount before tax, as shown in Dime!",
+            help=t("The dividend/distribution amount before tax, as shown in Dime!"),
         ),
         "Withholding Tax": st.column_config.NumberColumn(
             "Withholding Tax", format="%.2f", default=0.0,
-            help="The separate 'Dividend Withholding Tax' line Dime! shows, if any. Leave at 0 if there isn't one.",
+            help=t("The separate 'Dividend Withholding Tax' line Dime! shows, if any. Leave at 0 if there isn't one."),
         ),
     },
     # Keyed with a counter (not just a fixed name) so a post-save reset always starts
@@ -61,7 +61,7 @@ edited = st.data_editor(
     key=f"dividend_editor_{st.session_state['dividend_grid_key']}",
 )
 
-if st.button("Save all rows"):
+if st.button(t("Save all rows")):
     rows = []
     summary_lines = []
     errors = []
@@ -75,7 +75,7 @@ if st.button("Save all rows"):
         # mistake, not a valid row, so block the whole save rather than silently
         # skipping it or saving it as-is.
         if entry_type != "Interest" and not symbol:
-            errors.append(f"Row {idx + 1}: Symbol is required for {entry_type} (only Interest can be left blank).")
+            errors.append(t("Row {row}: Symbol is required for {entry_type} (only Interest can be left blank).", row=idx + 1, entry_type=entry_type))
             continue
         gross = float(r["Gross Amount"])
         withholding = float(r["Withholding Tax"]) if pd.notna(r["Withholding Tax"]) else 0.0
@@ -94,19 +94,19 @@ if st.button("Save all rows"):
         # \$ escapes -- multiple bare $ across these joined lines pair up as Streamlit's
         # inline-math delimiter (worse across several rows, since st.success joins them all
         # into one markdown block), mangling the text into broken math-mode spans.
-        summary_lines.append(md(f"- {symbol or '(Interest)'}: {money(gross)} − {money(withholding)} = **{money(net)}**"))
+        summary_lines.append(md(f"- {symbol or t('(Interest)')}: {money(gross)} − {money(withholding)} = **{money(net)}**"))
 
     if errors:
         for e in errors:
             st.error(e)
     elif not rows:
-        st.warning("No complete rows to save -- fill in Date, Entry Type, and a non-zero Gross Amount.")
+        st.warning(t("No complete rows to save -- fill in Date, Entry Type, and a non-zero Gross Amount."))
     else:
         db.insert_dividends_bulk(rows)
         cached_db.invalidate_dividends()
         st.session_state["dividend_grid"] = _blank_grid()
         st.session_state["dividend_grid_key"] += 1
-        st.success(f"Saved {len(rows)} row(s):\n" + "\n".join(summary_lines))
+        st.success(t("Saved {n} row(s):", n=len(rows)) + "\n" + "\n".join(summary_lines))
         st.rerun()
 
 st.divider()
@@ -123,10 +123,10 @@ with filter_col:
     # still falls into a real, filterable bucket instead of vanishing from every option
     # except "All".
     category_filter = st.radio(
-        "Filter by category", ["All", "Others", "Dividend", "Growth"], horizontal=True,
+        t("Filter by category"), ["All", "Others", "Dividend", "Growth"], horizontal=True, format_func=t,
     )
 with view_col:
-    view = st.radio("View", ["Recent list", "Matrix"], horizontal=True)
+    view = st.radio(t("View"), ["Recent list", "Matrix"], horizontal=True, format_func=t)
 
 db_dividends = cached_db.cached_fetch_dividends()
 symbol_types = cached_db.cached_fetch_symbol_types()
@@ -140,12 +140,12 @@ if view == "Recent list":
     # as Record Trade's Recent Trades -- this list is only for entries made through this
     # page, and it's the only one with a delete button, so seed data stays protected.
     recent = db_dividends[db_dividends["source"] == "manual"].sort_values("Trade Date", ascending=False).head(20)
-    st.caption("Dividends logged through this page. To fix a mistake, delete the row and re-enter it.")
+    st.caption(t("Dividends logged through this page. To fix a mistake, delete the row and re-enter it."))
     if recent.empty:
         if category_filter == "All":
-            st.caption("No manually-logged dividends yet.")
+            st.caption(t("No manually-logged dividends yet."))
         else:
-            st.caption(f"No manually-logged dividends in the \"{category_filter}\" category yet.")
+            st.caption(t("No manually-logged dividends in the \"{category}\" category yet.", category=t(category_filter)))
     else:
         header_cols = st.columns([1.2, 0.9, 1.3, 1.6, 0.8])
         for col, label in zip(header_cols, ["Date", "Symbol", "Entry Type", "Net Amount", ""]):
@@ -156,19 +156,19 @@ if view == "Recent list":
             c2.write(row["Symbol"] if pd.notna(row["Symbol"]) else "—")
             c3.write(row["Entry Type"])
             c4.write(md(money(row["Net Amt"])))
-            with c5.popover("Delete"):
+            with c5.popover(t("Delete")):
                 symbol_label = row["Symbol"] if pd.notna(row["Symbol"]) else row["Entry Type"]
-                st.write(md(f"Delete this {row['Entry Type']} of {money(row['Net Amt'])} for {symbol_label} on {row['Trade Date'].strftime('%Y-%m-%d')}?"))
-                if st.button("Yes, delete", key=f"confirm_delete_dividend_{row['id']}"):
+                st.write(md(t("Delete this {entry_type} of {amount} for {symbol} on {date}?", entry_type=row["Entry Type"], amount=money(row["Net Amt"]), symbol=symbol_label, date=row["Trade Date"].strftime("%Y-%m-%d"))))
+                if st.button(t("Yes, delete"), key=f"confirm_delete_dividend_{row['id']}"):
                     db.delete_dividend(row["id"])
                     cached_db.invalidate_dividends()
                     st.rerun()
 else:
     if db_dividends.empty:
         if category_filter == "All":
-            st.caption("No dividends logged yet.")
+            st.caption(t("No dividends logged yet."))
         else:
-            st.caption(f"No dividends in the \"{category_filter}\" category yet.")
+            st.caption(t("No dividends in the \"{category}\" category yet.", category=t(category_filter)))
     else:
         matrix_source = db_dividends.copy()
         # Interest rows carry no symbol (matches the xlsx seed convention) -- give them a

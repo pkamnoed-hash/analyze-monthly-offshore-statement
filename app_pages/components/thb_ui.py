@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.i18n_ui import t
 from core.thb import baht, usd_thb
 
 # Header already says (฿), so the cell is a plain number.
@@ -24,8 +25,8 @@ def rate() -> float:
 def rate_note() -> str:
     """'฿ in brackets at 34.07 THB/USD (today's live quote) · change it in Setup → Initial'"""
     r, how, _ = cached_db.thb_rate()
-    kind = {"live": "today's live quote", "fixed": "your fixed rate"}.get(how, "default rate")
-    return f"฿ in brackets at {r:,.2f} THB/USD ({kind}) · change it in Setup → Initial"
+    kind = {"live": t("today's live quote"), "fixed": t("your fixed rate")}.get(how, t("default rate"))
+    return t("฿ in brackets at {rate} THB/USD ({kind}) · change it in Setup → Initial", rate=f"{r:,.2f}", kind=kind)
 
 
 def money(usd) -> str:

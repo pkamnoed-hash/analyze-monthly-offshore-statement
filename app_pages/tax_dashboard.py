@@ -1,7 +1,7 @@
 import pandas as pd
-import streamlit as st
 
 import cached_db
+from app_pages.components.i18n_ui import tst as st, tt, tt_df, year as year_text
 from app_pages.components.tax_ui import DISCLAIMER, page_link, status_bar, usd
 from core import tax_view as tv
 
@@ -19,10 +19,10 @@ reviews = tv.review_items(base["unmatched"], base["resolutions"])
 years = sorted(table["tax_year"].unique().tolist(), reverse=True)
 ports = [p for p in ["Dividend", "Growth", "Option", "Others", "Cash"] if p in set(table["port"])]
 f1, f2 = st.columns(2)
-year_label = f1.radio("ปีภาษี", ["ทั้งหมด"] + [f"{y + 543} ({y})" for y in years], horizontal=True)
-port_choice = f2.radio("Port", ["ทุก Port"] + ports, horizontal=True)
-year = None if year_label == "ทั้งหมด" else int(year_label.split("(")[1].rstrip(")"))
-port = "all" if port_choice == "ทุก Port" else port_choice
+year = f1.radio("ปีภาษี", [None] + years, horizontal=True,
+                format_func=lambda y: tt("ทั้งหมด") if y is None else (
+                    f"{year_text(y)} ({y})" if year_text(y) != str(y) else str(y)))
+port = f2.radio("Port", ["all"] + ports, horizontal=True, format_func=lambda p: tt("ทุก Port") if p == "all" else p)
 
 m = tv.dashboard_metrics(table, mo_data["allocations"], mo_data["money_out"], reviews, year=year, port=port)
 split = m["remitted_split"]
@@ -63,11 +63,12 @@ left, right = st.columns([1.1, 1])
 with left:
     st.subheader("กำไร/ปันผล แยกตาม Port")
     pt = tv.port_table(table, year=year)
+    pt = pt.assign(port=pt["port"].map(tt)).rename(columns={
+        "port": "Port", "arisen_usd": tt("เกิดขึ้นทั้งหมด"), "used_usd": tt("ใช้/โอนแล้ว"), "remaining_usd": tt("คงเหลือ")})
     st.dataframe(
-        pt.rename(columns={"port": "Port", "arisen_usd": "เกิดขึ้นทั้งหมด", "used_usd": "ใช้/โอนแล้ว",
-                           "remaining_usd": "คงเหลือ"}),
-        hide_index=True, width="stretch",
-        column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in ["เกิดขึ้นทั้งหมด", "ใช้/โอนแล้ว", "คงเหลือ"]},
+        pt, hide_index=True, width="stretch",
+        column_config={c: st.column_config.NumberColumn(format="$%.2f")
+                       for c in [tt("เกิดขึ้นทั้งหมด"), tt("ใช้/โอนแล้ว"), tt("คงเหลือ")]},
     )
 with right:
     st.subheader("เงินออกล่าสุด")
@@ -76,8 +77,10 @@ with right:
         st.caption("ยังไม่มีการบันทึกเงินออก")
     else:
         st.dataframe(
-            out.assign(out_date=out["out_date"].dt.strftime("%Y-%m-%d"))[["out_date", "kind_label", "amount_usd", "split"]]
-            .rename(columns={"out_date": "วันที่", "kind_label": "ประเภท", "amount_usd": "USD", "split": "ตัดจาก"}),
+            out.assign(out_date=out["out_date"].dt.strftime("%Y-%m-%d"), kind_label=out["kind_label"].map(tt),
+                       split=out["split"].map(tt))[["out_date", "kind_label", "amount_usd", "split"]]
+            .rename(columns={"out_date": tt("วันที่"), "kind_label": tt("ประเภท"), "amount_usd": "USD",
+                             "split": tt("ตัดจาก")}),
             hide_index=True, width="stretch",
             column_config={"USD": st.column_config.NumberColumn(format="$%.2f")},
         )

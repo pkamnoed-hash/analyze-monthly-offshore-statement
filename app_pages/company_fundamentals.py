@@ -1,6 +1,6 @@
 import pandas as pd
 import plotly.graph_objects as go
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from core import calculations, db, health, market_data

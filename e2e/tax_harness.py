@@ -32,6 +32,10 @@ st.navigation({"Tax": [
 ], "Tools": [
     st.Page(os.path.join(ROOT, "app_pages", "rebalance.py"), title="Rebalance", url_path="rebalance"),
     st.Page(os.path.join(ROOT, "app_pages", "target_allocation.py"), title="Target Allocation", url_path="target-allocation"),
+    st.Page(os.path.join(ROOT, "app_pages", "reconciliation.py"), title="Reconciliation", url_path="reconciliation"),
+    st.Page(os.path.join(ROOT, "app_pages", "allocation_type.py"), title="Allocation Type", url_path="allocation-type"),
+    st.Page(os.path.join(ROOT, "app_pages", "symbol_analysis.py"), title="Auto Trendline", url_path="symbol-analysis"),
+    st.Page(os.path.join(ROOT, "app_pages", "company_fundamentals.py"), title="Company Fundamentals", url_path="company-fundamentals"),
 ], "Setup": [
     st.Page(os.path.join(ROOT, "app_pages", "setup_initial.py"), title="Initial", url_path="initial"),
 ]}).run()

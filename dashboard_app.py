@@ -1,6 +1,6 @@
 import os
 
-import streamlit as st
+from app_pages.components.i18n_ui import est as st
 
 from app_pages.components import auth_ui
 from app_pages.components.webauthn_login_component import webauthn_authenticate
