@@ -21,4 +21,5 @@ st.navigation({"Tax": [
     st.Page(os.path.join(ROOT, "app_pages", "tax_dashboard.py"), title="Tax Dashboard", url_path="tax-dashboard"),
     st.Page(os.path.join(ROOT, "app_pages", "tax_money_out.py"), title="Money Out", url_path="tax-money-out"),
     st.Page(os.path.join(ROOT, "app_pages", "tax_source_ledger.py"), title="Source Ledger", url_path="tax-source-ledger"),
+    st.Page(os.path.join(ROOT, "app_pages", "tax_year.py"), title="Tax Year", url_path="tax-year"),
 ]}).run()

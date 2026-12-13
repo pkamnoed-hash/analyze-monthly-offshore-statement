@@ -163,7 +163,10 @@ LOT_COLUMNS = [
     "amount_usd", "gross_usd", "wht_usd", "symbol", "port", "origin", "evidence",
 ]
 
-INCOME_KINDS = {"gain", "dividend", "interest", "option_gain", "wht_refund", "credit"}
+# Taxable when remitted (if they arose from 2024). wht_refund is NOT here (V5.1): it is
+# US tax handed back, so it lowers the DTA credit (core/tax_year.py) instead of being
+# income; capital_distribution is a return of capital.
+INCOME_KINDS = {"gain", "dividend", "interest", "option_gain", "credit"}
 NEGATIVE_KINDS = {"loss", "option_loss"}
 OPTION_PORT = "Option"
 

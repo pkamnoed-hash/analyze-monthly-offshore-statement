@@ -79,12 +79,13 @@ def _fill_money_out(page: Page, date: str, amount: str):
 
 
 def test_money_out_proposes_allocation_and_rules_change_it(page: Page):
-    _fill_money_out(page, "2024/05/03", "480")
+    # a recent date: older income lots may already be used by money-outs saved on dev
+    _fill_money_out(page, "2026/06/30", "480")
     expect(_metric(page, "ยอดตัดรวม")).to_have_text("480.00 / 480.00", timeout=LOAD)
     expect(page.get_by_role("button", name="บันทึกเงินออก")).to_be_enabled()
     page.get_by_text("กำไรเก่าสุดก่อน").click()
     expect(_metric(page, "ยอดตัดรวม")).to_have_text("480.00 / 480.00", timeout=LOAD)
-    expect(_metric(page, "ต้องยื่น")).not_to_have_text("$0.00")
+    expect(_metric(page, "ต้องยื่น (กำไร")).not_to_have_text("$0.00")
     _no_exception(page)
 
 
@@ -99,16 +100,17 @@ def test_money_out_manual_with_nothing_picked_cannot_save(page: Page):
 def test_money_out_save_then_delete_returns_the_amount(page: Page):
     _fill_money_out(page, "2024/05/03", "480")
     expect(_metric(page, "ยอดตัดรวม")).to_have_text("480.00 / 480.00", timeout=LOAD)
+    delete = page.get_by_role("button", name="ลบ", exact=True)
+    before = delete.count()  # other (older) money-outs may exist on dev
     note = page.get_by_label("บัญชีปลายทางในไทย (ไม่บังคับ) / หมายเหตุ")
     note.fill("E2E TEST — deleted by the test")
     note.press("Enter")  # commit the field first: a click during the rerun it triggers is lost
     page.wait_for_timeout(2000)
     page.get_by_role("button", name="บันทึกเงินออก").click()
-    delete = page.get_by_role("button", name="ลบ", exact=True)
-    expect(delete).to_have_count(1, timeout=LOAD)
-    delete.click()
+    expect(delete).to_have_count(before + 1, timeout=LOAD)
+    delete.last.click()  # history is newest date first; 2024-05-03 is the oldest row
     page.get_by_role("button", name="ยืนยันลบ").click()
-    expect(page.get_by_text("ยังไม่มีการบันทึกเงินออก")).to_be_visible(timeout=LOAD)
+    expect(delete).to_have_count(before, timeout=LOAD)
 
 
 def test_source_ledger_row_opens_trace_panel(page: Page):
@@ -121,4 +123,47 @@ def test_source_ledger_row_opens_trace_panel(page: Page):
     box = grid.bounding_box()
     page.mouse.click(box["x"] + 18, box["y"] + 55)  # selection cell of the first data row
     expect(page.get_by_text("ย้อนรอยก้อนเงิน")).to_be_visible(timeout=LOAD)
+    _no_exception(page)
+
+
+@pytest.fixture
+def unfile_dev_years():
+    """Whatever happens in the test, leave no year marked as filed on dev."""
+    yield
+    import tomllib
+    with open(os.path.join(ROOT, ".streamlit", "secrets.toml"), "rb") as f:
+        sec = tomllib.load(f)
+    if sec.get("APP_ENV") != "dev":
+        return
+    os.environ.setdefault("TURSO_DATABASE_URL", sec["TURSO_DATABASE_URL"])
+    os.environ.setdefault("TURSO_AUTH_TOKEN", sec["TURSO_AUTH_TOKEN"])
+    sys.path.insert(0, ROOT)
+    from core import db
+    for y in db.filed_years():
+        db.set_tax_year_filed(y, None)
+
+
+def test_tax_year_tabs_render_and_filing_locks_the_year(page: Page, unfile_dev_years):
+    """V5.1 -- every tab renders; Mark filed -> locked banner; undo restores it.
+    Uses whichever year the page opens on; leaves the dev DB as it found it."""
+    page.goto(f"{BASE}/tax-year")
+    tabs = page.locator("[data-baseweb=tab]")
+    expect(tabs.first).to_be_visible(timeout=LOAD)
+    for i in range(6):
+        tabs.nth(i).click()
+        page.wait_for_timeout(1500)
+        _no_exception(page)
+    expect(page.get_by_text("ประมาณภาษีที่ต้องจ่ายเพิ่ม")).to_have_count(1)
+    tabs.nth(4).click()
+    mark = page.get_by_role("button", name="Mark ว่ายื่นแล้ว")
+    if mark.is_disabled():
+        pytest.skip("dev DB has no money-out in the default year")
+    mark.click()
+    page.wait_for_timeout(3000)
+    page.locator("[data-baseweb=tab]").nth(4).click()  # the rerun opens tab 1 again
+    expect(page.get_by_text("เงินออกของปีนี้ถูกล็อก")).to_be_visible(timeout=LOAD)
+    page.get_by_role("button", name="ยกเลิกสถานะยื่นแล้ว").click()
+    page.wait_for_timeout(3000)
+    page.locator("[data-baseweb=tab]").nth(4).click()
+    expect(page.get_by_role("button", name="Mark ว่ายื่นแล้ว")).to_be_visible(timeout=LOAD)
     _no_exception(page)
