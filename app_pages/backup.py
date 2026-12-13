@@ -2,7 +2,7 @@ import glob
 import os
 from datetime import datetime
 
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 from core.backup import (
     DEFAULT_BACKUP_DIR,

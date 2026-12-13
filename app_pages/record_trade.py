@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.i18n_ui import t
 from app_pages.components.thb_ui import md, money
 from core import calculations, db, market_data, slip_parser, target_allocation
 
@@ -30,11 +31,11 @@ def render_trade_form(symbol, side, quantity, price, trade_date, prefill=None, f
     # still sit inside the form for Streamlit to submit it.
     has_prefilled_fee = any(prefill.get(k) for k in ("commission_fee", "vat", "reserved_fee", "fee_rebate"))
     with st.form(form_key, clear_on_submit=True, border=False):
-        with st.expander("Order details & fees (optional)", expanded=has_prefilled_fee):
+        with st.expander(t("Order details & fees (optional)"), expanded=has_prefilled_fee):
             col1, col2 = st.columns(2)
             with col1:
-                order_type = st.text_input("Order Type (optional)", value=prefill.get("order_type", "") or "")
-                order_id = st.text_input("Order ID (optional)", value=prefill.get("order_id", "") or "")
+                order_type = st.text_input(t("Order Type (optional)"), value=prefill.get("order_type", "") or "")
+                order_id = st.text_input(t("Order ID (optional)"), value=prefill.get("order_id", "") or "")
             with col2:
                 # value=None (blank) when there's no prefill, same reasoning as
                 # Quantity/Executed Price above -- but a real (even zero) prefilled value
@@ -48,30 +49,30 @@ def render_trade_form(symbol, side, quantity, price, trade_date, prefill=None, f
                     "VAT", min_value=0.0, value=prefill.get("vat") or None, placeholder="0.0000", format="%.4f",
                 ) or 0.0
                 reserved_fee = st.number_input(
-                    "Reserved Fee (SEC+TAF, sell only)", min_value=0.0,
+                    t("Reserved Fee (SEC+TAF, sell only)"), min_value=0.0,
                     value=prefill.get("reserved_fee") or None, placeholder="0.0000", format="%.4f",
                 ) or 0.0
                 fee_rebate = st.number_input(
-                    "Fee Rebate (coupon, sell only)", min_value=0.0,
+                    t("Fee Rebate (coupon, sell only)"), min_value=0.0,
                     value=prefill.get("fee_rebate") or None, placeholder="0.0000", format="%.4f",
                 ) or 0.0
 
-            st.caption(f"Net commission to be recorded: ${db.compute_net_commission(commission_fee, vat, reserved_fee, fee_rebate):,.4f}")
-        submitted = st.form_submit_button("Save Trade")
+            st.caption(t("Net commission to be recorded: {amount}", amount=f"${db.compute_net_commission(commission_fee, vat, reserved_fee, fee_rebate):,.4f}"))
+        submitted = st.form_submit_button(t("Save Trade"))
 
     if not submitted:
         return None
     if not symbol:
-        st.error("Symbol is required.")
+        st.error(t("Symbol is required."))
         return None
     if quantity <= 0:
-        st.error("Quantity must be greater than 0.")
+        st.error(t("Quantity must be greater than 0."))
         return None
     if price <= 0:
-        st.error("Price must be greater than 0.")
+        st.error(t("Price must be greater than 0."))
         return None
     if oversell_blocked:
-        st.error("This sells more than you currently hold -- tick the confirmation checkbox above before saving.")
+        st.error(t("This sells more than you currently hold -- tick the confirmation checkbox above before saving."))
         return None
 
     return {
@@ -121,12 +122,12 @@ def _handle_parse_slip():
         return
     api_key = st.secrets.get("ANTHROPIC_API_KEY")
     if not api_key:
-        st.session_state["slip_parse_error"] = "No ANTHROPIC_API_KEY configured in .streamlit/secrets.toml -- add one, or use Manual Entry instead."
+        st.session_state["slip_parse_error"] = t("No ANTHROPIC_API_KEY configured in .streamlit/secrets.toml -- add one, or use Manual Entry instead.")
         return
     try:
         parsed = slip_parser.parse_slip_image(uploaded.getvalue(), uploaded.type, api_key=api_key)
     except Exception as e:
-        st.session_state["slip_parse_error"] = f"Couldn't parse this slip: {e}. Try Manual Entry instead."
+        st.session_state["slip_parse_error"] = t("Couldn't parse this slip: {error}. Try Manual Entry instead.", error=e)
         return
 
     st.session_state["slip_parse_error"] = None
@@ -227,25 +228,25 @@ known_symbols = sorted(db_trades["Symbol"].dropna().unique().tolist())
 oc0, oc1, oc2, oc3, oc4 = st.columns(5)
 with oc0:
     trade_date = st.date_input(
-        "Trade Date", value=pd.Timestamp.today().date(), key="record_trade_date",
+        t("Trade Date"), value=pd.Timestamp.today().date(), key="record_trade_date",
     )
 with oc1:
     symbol = st.selectbox(
         "Symbol", options=known_symbols, index=None, accept_new_options=True,
-        placeholder="e.g. NVDY", key="record_trade_symbol",
+        placeholder=t("e.g. NVDY"), key="record_trade_symbol",
     )
     symbol = (symbol or "").strip().upper()
 with oc2:
-    side = st.selectbox("Side", ["Buy", "Sell"], key="record_trade_side")
+    side = st.selectbox(t("Side"), ["Buy", "Sell"], key="record_trade_side", format_func=t)
 with oc3:
     # value=None (blank) instead of the min_value default of 0.0 -- typing a real
     # quantity then doesn't require backspacing a pre-filled "0.000000" first.
     quantity = st.number_input(
-        "Quantity", min_value=0.0, value=None, placeholder="0.000000", format="%.6f", key="record_trade_quantity"
+        t("Quantity"), min_value=0.0, value=None, placeholder="0.000000", format="%.6f", key="record_trade_quantity"
     ) or 0.0
 with oc4:
     price = st.number_input(
-        "Executed Price", min_value=0.0, value=None, placeholder="0.0000", format="%.4f", key="record_trade_price"
+        t("Executed Price"), min_value=0.0, value=None, placeholder="0.0000", format="%.4f", key="record_trade_price"
     ) or 0.0
 
 # Only ever shown for a symbol that's never appeared in trades before -- an existing
@@ -260,18 +261,15 @@ if is_new_symbol:
     nc0, nc1 = st.columns(2)
     with nc0:
         allocation_type = st.selectbox(
-            "Allocation Type (first trade of this symbol)", ["Others", "Dividend", "Growth"],
-            index=0, key=f"record_trade_allocation_type_{symbol}",
-            help="Optional -- classify Dividend/Growth now, or leave as Others and set it later "
-                 "under Tools -> Allocation Type.",
+            t("Allocation Type (first trade of this symbol)"), ["Others", "Dividend", "Growth"],
+            index=0, format_func=t, key=f"record_trade_allocation_type_{symbol}",
+            help=t("Optional -- classify Dividend/Growth now, or leave as Others and set it later under Tools -> Allocation Type."),
         )
     with nc1:
         target_pct_input = st.number_input(
-            "Target % of Sector (optional)", min_value=0.0, max_value=100.0, value=0.0, step=0.5,
+            t("Target % of Sector (optional)"), min_value=0.0, max_value=100.0, value=0.0, step=0.5,
             key=f"record_trade_target_pct_{symbol}",
-            help="Optional -- this stock's share of its own Sector's target, not of your whole "
-                 "portfolio (v4.9: targets are now relative to their parent level). Set now, or "
-                 "leave blank and set it later under Analysis -> Target Allocation.",
+            help=t("Optional -- this stock's share of its own Sector's target, not of your whole portfolio (v4.9: targets are now relative to their parent level). Set now, or leave blank and set it later under Analysis -> Target Allocation."),
         )
     # A brand-new symbol has no Actual % yet (nothing held), so Status/Action would just
     # trivially read Short/Buy More no matter what -- not useful. What IS useful: how much
@@ -290,9 +288,7 @@ if is_new_symbol:
             new_symbol_sector = prow["Sector"] if prow["Quote Type"] == "EQUITY" else prow["Industry"]
         if new_symbol_sector is None or pd.isna(new_symbol_sector):
             st.caption(
-                f"💡 Couldn't determine {symbol}'s sector yet, so its effective target can't be "
-                "estimated here -- it'll compute correctly on Analysis -> Target Allocation once "
-                "this trade is saved and its profile is captured."
+    t("💡 Couldn't determine {symbol}'s sector yet, so its effective target can't be estimated here -- it'll compute correctly on Analysis -> Target Allocation once this trade is saved and its profile is captured.", symbol=symbol)
             )
         else:
             sector_match = sector_status[
@@ -301,23 +297,21 @@ if is_new_symbol:
             sector_effective_pct = float(sector_match.iloc[0]["Target %"]) if not sector_match.empty else 0.0
             if sector_effective_pct == 0.0:
                 st.caption(
-                    f"💡 {new_symbol_sector}'s own target isn't set yet (Analysis -> Target "
-                    "Allocation, Section 2) -- until it is, this stock's effective target is $0 "
-                    "regardless of the % above (targets apply top-down)."
+                    t("💡 {sector}'s own target isn't set yet (Analysis -> Target Allocation, Section 2) -- until it is, this stock's effective target is $0 regardless of the % above (targets apply top-down).", sector=new_symbol_sector)
                 )
             else:
                 suggested_dollars = target_pct_input / 100 * sector_effective_pct / 100 * portfolio_total_value
                 if price > 0:
-                    st.caption(md(
-                        f"💡 To hit a {target_pct_input:.1f}% target of {new_symbol_sector}: "
-                        f"≈ {money(suggested_dollars)} ≈ {suggested_dollars / price:g} shares at "
-                        f"your entered price of ${price:,.4f}"
-                    ))
+                    st.caption(md(t(
+                        "💡 To hit a {pct} target of {sector}: ≈ {amount} ≈ {shares} shares at your entered price of {price}",
+                        pct=f"{target_pct_input:.1f}%", sector=new_symbol_sector, amount=money(suggested_dollars),
+                        shares=f"{suggested_dollars / price:g}", price=f"${price:,.4f}",
+                    )))
                 else:
-                    st.caption(md(
-                        f"💡 To hit a {target_pct_input:.1f}% target of {new_symbol_sector}: "
-                        f"≈ {money(suggested_dollars)}"
-                    ))
+                    st.caption(md(t(
+                        "💡 To hit a {pct} target of {sector}: ≈ {amount}",
+                        pct=f"{target_pct_input:.1f}%", sector=new_symbol_sector, amount=money(suggested_dollars),
+                    )))
 elif symbol:
     # Full Actual/Target/Status/Action/Trade $ reminder -- same pipeline Monitor Stocks and
     # Rebalance & Reallocate show elsewhere, reused here so you can see it right before
@@ -330,12 +324,11 @@ elif symbol:
     if not target_match.empty and target_match.iloc[0]["Target %"] > 0:
         row = target_match.iloc[0]
         trade_str = money(row["Trade $"]) if pd.notna(row["Trade $"]) else "—"
-        st.caption(
-            f"🎯 Actual {row['Actual %']:.1f}% → Target {row['Target %']:.1f}% "
-            f"({row['Target % of Parent']:.1f}% of its Sector) → "
-            f"Δ {row['Delta %']:+.1f}% → **{row['Target Status']}** → {row['Rebalance Action']} → "
-            f"Trade {trade_str}"
-        )
+        st.caption(t(
+            "🎯 Actual {actual}% → Target {target}% ({parent}% of its Sector) → Δ {delta}% → **{status}** → {action} → Trade {trade}",
+            actual=f"{row['Actual %']:.1f}", target=f"{row['Target %']:.1f}", parent=f"{row['Target % of Parent']:.1f}",
+            delta=f"{row['Delta %']:+.1f}", status=row["Target Status"], action=row["Rebalance Action"], trade=trade_str,
+        ))
 
 is_oversell = False
 confirm_oversell = False
@@ -357,43 +350,43 @@ if symbol:
     if preview is not None:
         def _position_lines(pos):
             if pos["shares"] <= 1e-9:
-                return "No shares left after this trade."
+                return t("No shares left after this trade.")
             avg = f"\\${pos['avg_cost']:,.4f}/share" if pos["avg_cost"] is not None else "—"
             value_pl = (
                 f"{'+' if pos['pl'] >= 0 else ''}{md(money(pos['pl']))} ({pos['pl_pct']:+.2f}%)"
-                if pos["pl"] is not None else "— (no cached price)"
+                if pos["pl"] is not None else t("— (no cached price)")
             )
             return (
-                f"**Shares:** {pos['shares']:,.5f}  \n"
-                f"**Avg cost:** {avg}  \n"
-                f"**Cost basis:** {md(money(pos['cost_basis']))}  \n"
-                f"**P/L at cached price:** {value_pl}"
+                f"**{t('Shares')}:** {pos['shares']:,.5f}  \n"
+                f"**{t('Avg cost')}:** {avg}  \n"
+                f"**{t('Cost basis')}:** {md(money(pos['cost_basis']))}  \n"
+                f"**{t('P/L at cached price')}:** {value_pl}"
             )
 
         left, right = st.columns(2)
         with left:
-            st.markdown("**Current position**")
+            st.markdown(f"**{t('Current position')}**")
             st.markdown(_position_lines(preview["before"]) if preview["before"]["shares"] > 1e-9
-                        else f"No current position in {symbol}.")
+                        else t("No current position in {symbol}.", symbol=symbol))
         with right:
-            st.markdown(f"**After this {side.lower()} (not saved yet)**")
+            st.markdown(f"**{t('After this buy (not saved yet)') if side == 'Buy' else t('After this sell (not saved yet)')}**")
             st.markdown(_position_lines(preview["after"]))
     elif not match.empty:
         pos = match.iloc[0]
         # \$ escapes -- two bare $ in one markdown string pair up as Streamlit's inline-math
         # delimiter, mangling everything between them into a broken math-mode span.
-        st.info(
-            f"Current position: **{pos['Quantity']:g} shares** of {symbol} at avg cost "
-            f"**\\${pos['Avg Cost']:,.4f}/share** (cost basis \\${pos['Cost Basis']:,.2f})"
-        )
+        st.info(t(
+            "Current position: **{qty} shares** of {symbol} at avg cost **{avg}/share** (cost basis {basis})",
+            qty=f"{pos['Quantity']:g}", symbol=symbol, avg=f"\\${pos['Avg Cost']:,.4f}", basis=f"\\${pos['Cost Basis']:,.2f}",
+        ))
     else:
-        st.caption(f"No current position in {symbol}.")
+        st.caption(t("No current position in {symbol}.", symbol=symbol))
 
     if side == "Sell" and quantity > 0 and price > 0:
         preview = calculations.estimate_sell_realized_pl(db_trades, symbol, quantity, price)
         if preview is not None:
-            sign = "gain" if preview >= 0 else "loss"
-            st.info(md(f"Estimated Realized P/L: **{money(preview)}** ({sign}, excludes commission/fees)"))
+            sign = t("gain") if preview >= 0 else t("loss")
+            st.info(md(t("Estimated Realized P/L: **{amount}** ({sign}, excludes commission/fees)", amount=money(preview), sign=sign)))
 
         # Tolerance matches calculations.estimate_sell_realized_pl's own oversell check
         # (quantity > available + 1e-9) -- current_qty is a float64 sum accumulated across
@@ -402,12 +395,12 @@ if symbol:
         # actually stored). Selling exactly the displayed full position must not trip this.
         is_oversell = quantity > current_qty + 1e-9
         if is_oversell:
-            st.warning(f"You only hold {current_qty:g} shares of {symbol} -- this would sell more than you have.")
+            st.warning(t("You only hold {qty} shares of {symbol} -- this would sell more than you have.", qty=f"{current_qty:g}", symbol=symbol))
             # Keyed by symbol+quantity (not a fixed key) so a checked confirmation never
             # silently carries over to a different oversell scenario -- each distinct
             # symbol/quantity combination needs its own fresh acknowledgement.
             confirm_oversell = st.checkbox(
-                "I understand this sells more than my current holding -- save anyway",
+                t("I understand this sells more than my current holding -- save anyway"),
                 key=f"confirm_oversell_{symbol}_{quantity}",
             )
 
@@ -430,24 +423,24 @@ with tab_manual:
         if is_new_symbol and target_pct_input > 0:
             db.set_target_allocation(symbol, target_pct_input)
             cached_db.invalidate_target_allocations()
-        st.success(f"Saved: {result['side']} {result['quantity']:g} {result['symbol']} @ ${result['price']:,.4f}")
+        st.success(t("Saved: {side} {qty} {symbol} @ {price}", side=t(result["side"].capitalize()), qty=f"{result['quantity']:g}", symbol=result["symbol"], price=f"${result['price']:,.4f}"))
         _clear_outer_trade_widgets()
         st.rerun()
 
 with tab_upload:
-    uploaded = st.file_uploader("Slip screenshot", type=["png", "jpg", "jpeg"], key="slip_uploader")
+    uploaded = st.file_uploader(t("Slip screenshot"), type=["png", "jpg", "jpeg"], key="slip_uploader")
     if uploaded is not None:
         st.image(uploaded, width=350)
-        st.button("Parse Slip", on_click=_handle_parse_slip)
+        st.button(t("Parse Slip"), on_click=_handle_parse_slip)
 
     if st.session_state.get("slip_parse_error"):
         st.error(st.session_state["slip_parse_error"])
 
     parsed_slip = st.session_state.get("parsed_slip")
     if parsed_slip:
-        st.success("Slip parsed -- review the fields above (Trade Date/Symbol/Side/Quantity/Price), then confirm.")
+        st.success(t("Slip parsed -- review the fields above (Trade Date/Symbol/Side/Quantity/Price), then confirm."))
         if not parsed_slip.trade_date:
-            st.warning("Trade date wasn't visible on this slip -- defaulted to today. Please set it manually above.")
+            st.warning(t("Trade date wasn't visible on this slip -- defaulted to today. Please set it manually above."))
         result = render_trade_form(
             symbol, side, quantity, price, trade_date, prefill=slip_to_prefill(parsed_slip),
             form_key="slip_trade", oversell_blocked=oversell_blocked,
@@ -462,15 +455,15 @@ with tab_upload:
                 db.set_target_allocation(symbol, target_pct_input)
                 cached_db.invalidate_target_allocations()
             del st.session_state["parsed_slip"]
-            st.success(f"Saved: {result['side']} {result['quantity']:g} {result['symbol']} @ ${result['price']:,.4f}")
+            st.success(t("Saved: {side} {qty} {symbol} @ {price}", side=t(result["side"].capitalize()), qty=f"{result['quantity']:g}", symbol=result["symbol"], price=f"${result['price']:,.4f}"))
             _clear_outer_trade_widgets()
             st.rerun()
     else:
-        st.caption("Upload a slip image and click Parse Slip to get started.")
+        st.caption(t("Upload a slip image and click Parse Slip to get started."))
 
 st.divider()
 st.subheader("Recent Trades")
-st.caption("Trades logged through this page (manual or slip upload). To fix a mistake, delete the row and re-enter it.")
+st.caption(t("Trades logged through this page (manual or slip upload). To fix a mistake, delete the row and re-enter it."))
 
 # Seed rows (the imported xlsx history) are deliberately not shown or deletable
 # here -- this list is only for entries made through this page.
@@ -487,29 +480,30 @@ if not recent.empty:
     recent = recent.merge(realized, on="id", how="left")
 
 if recent.empty:
-    st.caption("No manual or slip-uploaded trades logged yet.")
+    st.caption(t("No manual or slip-uploaded trades logged yet."))
 else:
-    header_cols = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 0.8])
+    header_cols = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 1.1])
     for col, label in zip(header_cols, ["Date", "Symbol", "Side", "Quantity", "Price", "Amount", "Realized P/L", ""]):
         col.markdown(f"**{label}**")
     for _, row in recent.iterrows():
-        c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 0.8])
+        c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 1.1])
         c1.write(row["Trade Date"].strftime("%Y-%m-%d"))
         c2.write(row["Symbol"])
-        c3.write(row["Side"])
+        c3.write(t(row["Side"]))
         c4.write(f"{row['Quantity']:g}")
         c5.write(f"${row['Price']:,.4f}" if pd.notna(row["Price"]) else "—")
         c6.write(md(money(row["Amount"])) if pd.notna(row["Amount"]) else "—")
         c7.write(md(money(row["Realized P/L"])) if pd.notna(row["Realized P/L"]) else "—")
-        with c8.popover("Delete"):
-            st.write(
-                f"Delete this {row['Side']} of {row['Quantity']:g} {row['Symbol']} "
-                f"on {row['Trade Date'].strftime('%Y-%m-%d')}?"
-            )
-            if st.button("Yes, delete", key=f"confirm_delete_{row['id']}"):
+        with c8.popover(t("Delete")):
+            st.write(t(
+                "Delete this {side} of {qty} {symbol} on {date}?",
+                side=t(row["Side"]), qty=f"{row['Quantity']:g}", symbol=row["Symbol"],
+                date=row["Trade Date"].strftime("%Y-%m-%d"),
+            ))
+            if st.button(t("Yes, delete"), key=f"confirm_delete_{row['id']}"):
                 db.delete_trade(row["id"])
                 cached_db.invalidate_trades()
                 st.rerun()
 
 if not recent.empty and recent["Realized P/L"].notna().any():
-    st.caption("Realized P/L reflects FIFO matching against your oldest open lot for that symbol.")
+    st.caption(t("Realized P/L reflects FIFO matching against your oldest open lot for that symbol."))

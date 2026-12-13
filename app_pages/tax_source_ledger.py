@@ -1,7 +1,7 @@
 import pandas as pd
-import streamlit as st
 
 import cached_db
+from app_pages.components.i18n_ui import tst as st, tt, year as year_text
 from app_pages.components.tax_ui import DISCLAIMER, badge, copy_link, usd
 from core import db
 from core import tax_view as tv
@@ -25,6 +25,13 @@ table = tv.ledger_table(base["lots"], mo_data["allocations"])
 reviews = tv.review_items(base["unmatched"], base["resolutions"])
 pending = reviews[reviews["resolution"].isna() | (reviews["resolution"] == "awaiting_docs")]
 
+MONEY_COLS = [tt(c) for c in ('ยอดตั้งต้น', 'ใช้แล้ว', 'คงเหลือ')]
+
+
+def cols(mapping):
+    return {k: tt(v) for k, v in mapping.items()}
+
+
 tab_lots, tab_review = st.tabs(["ก้อนเงิน", f"รอตรวจสอบ ({len(pending)})"])
 
 with tab_lots:
@@ -32,11 +39,12 @@ with tab_lots:
     port_opts = ["all", "Principal"] + ports + ["Review"]
     port_names = {"all": "ทั้งหมด", "Principal": "เงินต้น", "Cash": "ดอกเบี้ย (Cash)",
                   "Review": f"เงินต้นรอหลักฐาน ({int((table['status'] == 'review').sum())})"}
-    port = st.radio("กรอง", port_opts, horizontal=True, format_func=lambda k: port_names.get(k, k))
+    port = st.radio("กรอง", port_opts, horizontal=True, format_func=lambda k: tt(port_names.get(k, k)))
     f1, f2, f3 = st.columns([1, 1, 1])
     years = sorted(table["tax_year"].unique().tolist(), reverse=True)
-    year = f1.selectbox("ปีที่เกิด", [None] + years, format_func=lambda y: "ทุกปี" if y is None else f"{y + 543} ({y})")
-    statuses = f2.multiselect("สถานะภาษี", list(tv.STATUS_LABEL), format_func=tv.STATUS_LABEL.get)
+    year = f1.selectbox("ปีที่เกิด", [None] + years, format_func=lambda y: tt("ทุกปี") if y is None else (
+        f"{year_text(y)} ({y})" if year_text(y) != str(y) else str(y)))
+    statuses = f2.multiselect("สถานะภาษี", list(tv.STATUS_LABEL), format_func=lambda k: tt(tv.STATUS_LABEL[k]))
     grouped = f3.toggle("รวมกลุ่มตามเดือน", value=True,
                         help="เงินต้นจริงเป็นการโอนเล็กๆ หลายครั้ง — รวมเป็นแถวต่อเดือนเพื่อให้อ่านง่าย")
 
@@ -53,24 +61,27 @@ with tab_lots:
 
     if grouped:
         g = tv.group_by_month(view)
+        g = g.assign(kind_label=g["kind_label"].map(tt), status_label=g["status_label"].map(tt))
         st.dataframe(
-            g.rename(columns={"month": "เดือน", "kind_label": "ประเภท", "status_label": "สถานะภาษี", "lots": "ก้อน",
-                              "amount_usd": "ยอดตั้งต้น", "used_usd": "ใช้แล้ว", "remaining_usd": "คงเหลือ"}),
+            g.rename(columns=cols({"month": "เดือน", "kind_label": "ประเภท", "status_label": "สถานะภาษี", "lots": "ก้อน",
+                                   "amount_usd": "ยอดตั้งต้น", "used_usd": "ใช้แล้ว", "remaining_usd": "คงเหลือ"})),
             hide_index=True, width="stretch",
-            column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in ["ยอดตั้งต้น", "ใช้แล้ว", "คงเหลือ"]},
+            column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in MONEY_COLS},
         )
         st.caption("ปิด \"รวมกลุ่มตามเดือน\" เพื่อเลือกดูรายก้อนและย้อนรอย")
     else:
         show = view.sort_values(["date", "lot_id"], ascending=False).reset_index(drop=True)
         event = st.dataframe(
-            show.assign(date=show["date"].dt.strftime("%Y-%m-%d"), symbol=show["symbol"].fillna(""), origin=show["origin"].fillna(""))[
+            show.assign(date=show["date"].dt.strftime("%Y-%m-%d"), symbol=show["symbol"].fillna(""),
+                        origin=show["origin"].fillna("").map(tt), kind_label=show["kind_label"].map(tt),
+                        status_label=show["status_label"].map(tt))[
                 ["lot_id", "date", "kind_label", "port", "symbol", "origin", "status_label", "amount_usd",
-                 "used_usd", "remaining_usd"]].rename(columns={
+                 "used_usd", "remaining_usd"]].rename(columns=cols({
                     "lot_id": "ก้อนเงิน", "date": "วันที่เกิด", "kind_label": "ประเภท", "port": "Port",
                     "symbol": "Symbol", "origin": "ที่มา (transaction)", "status_label": "สถานะภาษี",
-                    "amount_usd": "ยอดตั้งต้น", "used_usd": "ใช้แล้ว", "remaining_usd": "คงเหลือ"}),
+                    "amount_usd": "ยอดตั้งต้น", "used_usd": "ใช้แล้ว", "remaining_usd": "คงเหลือ"})),
             hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-            column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in ["ยอดตั้งต้น", "ใช้แล้ว", "คงเหลือ"]},
+            column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in MONEY_COLS},
             key="ledger_table",
         )
         st.caption("การขายที่ขาดทุนไม่สร้างก้อนกำไร และไม่นำไปหักลบกับรายการอื่น ตามหลักคิดภาษีรายรายการ")
@@ -79,7 +90,7 @@ with tab_lots:
             lot = show.iloc[rows[0]]
             st.subheader(f"ย้อนรอยก้อนเงิน {lot['lot_id']}")
             st.markdown(
-                f"{badge(lot['status'], lot['status_label'])} &nbsp; {lot['kind_label']} "
+                f"{badge(lot['status'], tt(lot['status_label']))} &nbsp; {tt(lot['kind_label'])} "
                 f"{lot['symbol'] if isinstance(lot['symbol'], str) else ''} · เกิด {lot['date']:%Y-%m-%d} · Port {lot['port']}",
                 unsafe_allow_html=True)
             st.markdown(f"ยอดตั้งต้น {usd(lot['amount_usd'])} · ใช้แล้ว {usd(lot['used_usd'])} · "
@@ -87,7 +98,7 @@ with tab_lots:
             if lot["kind"] == "dividend" and pd.notna(lot["gross_usd"]):
                 st.caption(f"ปันผล gross {usd(lot['gross_usd'])} − WHT {usd(lot['wht_usd'] or 0)}")
             if lot["origin"]:
-                st.caption("ที่มา: " + str(lot["origin"]).replace("$", "\\$"))
+                st.caption(tt("ที่มา: ") + tt(str(lot["origin"])).replace("$", "\\$"))
 
             if lot["kind"] == "principal":
                 dep_id = int(lot["lot_id"].split("-")[1])
@@ -95,7 +106,7 @@ with tab_lots:
                 if route:
                     st.markdown("**เส้นทางเงินต้น**")
                     st.markdown("  →  ".join(
-                        f"**{s['step']}** {s['amount'].replace('$', chr(92) + '$')} ({s['date']:%Y-%m-%d}, {s['note']})"
+                        f"**{s['step']}** {s['amount'].replace('$', chr(92) + '$')} ({s['date']:%Y-%m-%d}, {tt(s['note'])})"
                         for s in route))
                     for s in route:
                         copy_link(s.get("evidence"), f"หลักฐาน {s['step']} ({s['date']:%Y-%m-%d})")
@@ -108,9 +119,10 @@ with tab_lots:
             if trace.empty:
                 st.caption("ยังไม่ถูกใช้ — ยังอยู่ในบัญชีต่างประเทศทั้งก้อน")
             else:
-                st.dataframe(trace.assign(out_date=trace["out_date"].dt.strftime("%Y-%m-%d")).rename(columns={
-                    "money_out_id": "เงินออก #", "out_date": "วันที่", "kind_label": "ประเภท", "amount_usd": "ตัดไป"}),
-                    hide_index=True, column_config={"ตัดไป": st.column_config.NumberColumn(format="$%.2f")})
+                st.dataframe(trace.assign(out_date=trace["out_date"].dt.strftime("%Y-%m-%d"),
+                                          kind_label=trace["kind_label"].map(tt)).rename(columns=cols({
+                    "money_out_id": "เงินออก #", "out_date": "วันที่", "kind_label": "ประเภท", "amount_usd": "ตัดไป"})),
+                    hide_index=True, column_config={tt("ตัดไป"): st.column_config.NumberColumn(format="$%.2f")})
                 mo_ev = mo_data["money_out"].set_index("id")["evidence_path"]
                 for mid in trace["money_out_id"]:
                     copy_link(mo_ev.get(mid), f"หลักฐานเงินออก #{int(mid)}")
@@ -123,18 +135,18 @@ with tab_review:
         st.success("ไม่มีรายการรอตรวจสอบ")
     else:
         rv_show = rv.assign(
-            date=rv["date"].dt.strftime("%Y-%m-%d"), side_label=rv["side"].map(SIDE_LABEL),
+            date=rv["date"].dt.strftime("%Y-%m-%d"), side_label=rv["side"].map(SIDE_LABEL).map(tt),
             amount_txt=[f"฿{a:,.2f}" if c == "THB" else f"${a:,.2f}" for a, c in zip(rv["amount"], rv["currency"])],
-            resolution_label=rv["resolution"].map(RESOLUTION_LABEL).fillna("ยังไม่ระบุ"))
+            resolution_label=rv["resolution"].map(RESOLUTION_LABEL).fillna("ยังไม่ระบุ").map(tt))
         ev = st.dataframe(
             rv_show[["date", "side_label", "amount_txt", "resolution_label", "note"]].rename(columns={
-                "date": "วันที่", "side_label": "รายการ", "amount_txt": "ยอด", "resolution_label": "ผลตรวจ",
-                "note": "หมายเหตุ"}),
+                "date": tt("วันที่"), "side_label": tt("รายการ"), "amount_txt": tt("ยอด"),
+                "resolution_label": tt("ผลตรวจ"), "note": tt("หมายเหตุ")}),
             hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="review_table")
         sel = ev.selection.rows if ev and ev.selection else []
         if sel:
             item = rv.iloc[sel[0]]
-            st.markdown(f"**{SIDE_LABEL.get(item['side'], item['side'])}** · {item['date']:%Y-%m-%d} · "
+            st.markdown(f"**{tt(SIDE_LABEL.get(item['side'], item['side']))}** · {item['date']:%Y-%m-%d} · "
                         f"{rv_show.iloc[sel[0]]['amount_txt'].replace('$', chr(92) + '$')}")
             if item["side"] in ("save_out", "fcd_in", "fcd_out"):
                 bank_ev = base["bank"].set_index("id")["evidence_path"].get(int(item["id"]))
@@ -144,7 +156,7 @@ with tab_review:
             with st.form(f"resolve_{item['side']}_{item['id']}"):
                 current = item["resolution"] if isinstance(item["resolution"], str) else "awaiting_docs"
                 res = st.radio("ระบุเองเมื่อตรวจแล้ว", list(RESOLUTION_LABEL), horizontal=True,
-                               index=list(RESOLUTION_LABEL).index(current), format_func=RESOLUTION_LABEL.get)
+                               index=list(RESOLUTION_LABEL).index(current), format_func=lambda k: tt(RESOLUTION_LABEL[k]))
                 note = st.text_input("หมายเหตุ", value=item["note"] if isinstance(item["note"], str) else "")
                 ev_path = st.text_input("ที่อยู่ไฟล์หลักฐานใน Dropbox",
                                         value=item["evidence_path"] if isinstance(item["evidence_path"], str) else "")

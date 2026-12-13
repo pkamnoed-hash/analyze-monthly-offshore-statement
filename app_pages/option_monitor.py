@@ -1,5 +1,5 @@
 import pandas as pd
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from app_pages.components.thb_ui import md, money, money_metric
@@ -155,7 +155,7 @@ def _matches_search(row) -> bool:
 
 duration_col1, duration_col2 = st.columns([2, 2])
 with duration_col1:
-    preset = st.segmented_control("Duration", list(PRESET_MONTHS_BACK.keys()), default="All", key="option_duration_preset")
+    preset = st.segmented_control("Duration", list(PRESET_MONTHS_BACK.keys()), default="All", key="option_duration_preset", format_func=te)
 today = pd.Timestamp.today().normalize()
 all_dates = pd.concat([
     pd.Series([r["opened"] for r in summary["closed"] + summary["expired"] + summary["open"]]),
@@ -218,7 +218,7 @@ with tab_record:
 
     oc5, oc6, oc7, oc8 = st.columns(4)
     with oc5:
-        side = st.selectbox("Side", ["Buy", "Sell"], key="option_side")
+        side = st.selectbox("Side", ["Buy", "Sell"], key="option_side", format_func=te)
     with oc6:
         contracts = st.number_input("Contracts", min_value=0.0, value=None, placeholder="1", format="%.0f", key="option_contracts") or 0.0
     with oc7:
@@ -227,7 +227,7 @@ with tab_record:
         trade_date = st.date_input("Trade date", value=pd.Timestamp.today().date(), key="option_trade_date")
     st.caption(f"{contracts:g} contract(s) = {contracts * 100:g} shares" if contracts else "1 contract = 100 shares")
 
-    record_mode = st.radio("How", ["Manual entry", "Upload screenshot"], horizontal=True, key="option_record_mode")
+    record_mode = st.radio("How", ["Manual entry", "Upload screenshot"], horizontal=True, key="option_record_mode", format_func=te)
 
     def _save_option_trade(form_result, source):
         rows, errors = option_pl.validate_option_rows([{

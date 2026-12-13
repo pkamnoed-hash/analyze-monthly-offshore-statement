@@ -2,7 +2,7 @@ import time
 from datetime import datetime
 
 import pandas as pd
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from app_pages.components.trendline_chart_component import trendline_chart

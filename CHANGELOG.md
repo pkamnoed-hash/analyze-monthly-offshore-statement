@@ -1,5 +1,13 @@
 # Changelog
 
+## New: Thai / English switch (v5.3)
+
+- **Setup → Initial → Display** now switches the whole app between English (default)
+  and Thai. Sentences, buttons, hints, warnings and chart titles change; menu names,
+  tab names, table headers and finance words (Dividend, P/L ...) stay English.
+- In Thai, years show as Buddhist Era (2569); in English as A.D. (2026).
+- Your choice is remembered.
+
 ## New: Setup menu and baht beside dollars (v5.2)
 
 - A new **Setup → Initial** page holds the app-wide settings: change password,

@@ -10,6 +10,7 @@ from core.calculations import blended_dividends, blended_realized_pl
 from core.calculations import compute_investment_gain
 from core.calculations import compute_realized_pl as _compute_realized_pl
 from core.calculations import compute_roi
+from app_pages.components.i18n_ui import month_year, t as tr
 from app_pages.components.thb_ui import THB_COL, money, money_metric, rate_note, with_thb
 from core.option_pl import resolved_events as _resolved_option_events
 
@@ -55,7 +56,7 @@ def for_display(df):
 
 summary, holdings, transactions, income, fees, flows = load_data(DATA_FILE)
 
-st.title("Financial Summary Dashboard")
+st.title(tr("Financial Summary Dashboard"))
 
 # --- Duration filter ---
 min_month = summary["Month"].min()
@@ -88,7 +89,7 @@ data_end_month = pd.Timestamp(data_end.year, data_end.month, 1)
 # Option Monitor's own Duration control (segmented-control pills + separate From/To
 # fields) -- same PRESET_MONTHS_BACK dict, same clamp/month-snap logic, same
 # start/end outputs as before, just a different widget presentation and location.
-st.subheader("Duration")
+st.subheader(tr("Duration"))
 
 # Months back from the latest available month, per preset. "Past Week" and "Past Month"
 # both resolve to just that one month -- data is stored monthly, so there's no finer
@@ -106,7 +107,8 @@ PRESET_MONTHS_BACK = {
 duration_col1, duration_col2 = st.columns([2, 2])
 with duration_col1:
     preset = st.segmented_control(
-        "Duration", list(PRESET_MONTHS_BACK.keys()), default="All", key="dashboard_duration_preset",
+        tr("Duration"), list(PRESET_MONTHS_BACK.keys()), default="All", key="dashboard_duration_preset",
+        format_func=tr,
     )
 
 months_back = PRESET_MONTHS_BACK.get(preset)  # .get(): segmented_control returns None
@@ -131,16 +133,16 @@ else:
 with duration_col2:
     from_col, to_col = st.columns(2)
     with from_col:
-        date_from = st.date_input("From", value=default_start.date(), key=f"dashboard_from_{preset}")
+        date_from = st.date_input(tr("From"), value=default_start.date(), key=f"dashboard_from_{preset}")
     with to_col:
-        date_to = st.date_input("To", value=data_end.date(), key=f"dashboard_to_{preset}")
+        date_to = st.date_input(tr("To"), value=data_end.date(), key=f"dashboard_to_{preset}")
 start, end = pd.Timestamp(date_from), pd.Timestamp(date_to)
 
 clamped = start < min_month or end > data_end
 start = min(max(start, min_month), data_end_month)
 end = min(max(end, min_month), data_end)
 if clamped:
-    st.caption(f"Clamped to available data: {min_month.strftime('%b %Y')} – {data_end_month.strftime('%b %Y')}.")
+    st.caption(tr("Clamped to available data: {start} – {end}.", start=month_year(min_month), end=month_year(data_end_month)))
 # Data is stored monthly, so snap the picked dates to whichever months they fall in.
 start = pd.Timestamp(start.year, start.month, 1)
 end = pd.Timestamp(end.year, end.month, 1)
@@ -152,7 +154,7 @@ mask = (summary["Month"] >= start) & (summary["Month"] <= end)
 s = summary.loc[mask].sort_values("Month")
 
 if s.empty:
-    st.warning("No data in the selected range.")
+    st.warning(tr("No data in the selected range."))
     st.stop()
 
 h_mask = (holdings["Month"] >= start) & (holdings["Month"] <= end)
@@ -167,7 +169,7 @@ inc = income.loc[i_mask]  # xlsx-only, unmodified -- feeds the historical Income
 fe = fees.loc[f_mask]
 fl = flows.loc[fl_mask]
 
-st.caption(f"Showing **{start.strftime('%b %Y')} – {end.strftime('%b %Y')}**")
+st.caption(tr("Showing **{start} – {end}**", start=month_year(start), end=month_year(end)))
 
 # --- Shared per-symbol aggregates (used by KPIs, allocation chart, and By Symbol tab) ---
 # fetch_symbol_types() already guarantees every symbol ever traded has a value (Others by
@@ -249,57 +251,59 @@ avg_monthly_dividend = total_dividends / n_months
 # --- KPI cards, grouped into 4 sections (matches the user's dashboard mockup) ---
 # Total Fees ("Costs") sits in this same row rather than its own section below -- a
 # single-metric row on its own looked sparse and unbalanced against the other groups.
-st.subheader("Portfolio Overview")
+st.subheader(tr("Portfolio Overview"))
 st.caption(rate_note())
 c1, c2, c10 = st.columns(3)
 money_metric(c1, "Portfolio Value", ending_value)
 money_metric(c2, "Net Deposits (tracked)", net_flows)
 money_metric(c10, "Total Fees", total_fees,
-           help="Fees sheet (REG/TAF/CAT/ADR, etc.) + Transactions sheet's Commission column. "
-                "The Fees tab below only shows the former, so summing just that table will "
-                "come up short of this figure by however much was paid in trade commissions.")
+           help=tr("Fees sheet (REG/TAF/CAT/ADR, etc.) + Transactions sheet's Commission column. "
+                   "The Fees tab below only shows the former, so summing just that table will "
+                   "come up short of this figure by however much was paid in trade commissions."))
 st.divider()
 
-st.subheader("Returns & Performance")
+st.subheader(tr("Returns & Performance"))
 c3, c4, c5, c6 = st.columns(4)
 money_metric(c3, "Investment Gain/Loss", investment_gain,
-          help=f"Realized P/L + Unrealized P/L + Dividends + Interest + Options (${total_options:,.2f}). "
-               "This is the recommended headline number — it's built from trade prices and holding "
-               "values, so it isn't affected by how the statement labels cash movements.")
+          help=tr("Realized P/L + Unrealized P/L + Dividends + Interest + Options ({options}). "
+                  "This is the recommended headline number — it's built from trade prices and holding "
+                  "values, so it isn't affected by how the statement labels cash movements.",
+                  options=f"${total_options:,.2f}"))
 if roi_pct is not None:
-    roi_delta = f"{annualized_roi_pct:,.2f}%/yr annualized" if annualized_roi_pct is not None else None
+    roi_delta = tr("{value}%/yr annualized", value=f"{annualized_roi_pct:,.2f}") if annualized_roi_pct is not None else None
     c4.metric("ROI (period)", f"{roi_pct:,.2f}%", delta=roi_delta, delta_color="off",
-              help="Investment Gain/Loss ÷ (Starting Value + Net Deposits) for the selected duration. "
-                   "The annualized figure compounds this rate to a 1-year equivalent so periods of "
-                   "different lengths (YTD, Last 3M, All, etc.) can be compared on the same basis.")
+              help=tr("Investment Gain/Loss ÷ (Starting Value + Net Deposits) for the selected duration. "
+                      "The annualized figure compounds this rate to a 1-year equivalent so periods of "
+                      "different lengths (YTD, Last 3M, All, etc.) can be compared on the same basis."))
 else:
     c4.metric("ROI (period)", "N/A",
-              help="No capital base (starting value + net deposits) in this period to compute ROI against.")
+              help=tr("No capital base (starting value + net deposits) in this period to compute ROI against."))
 money_metric(c5, "Realized P/L (est.)", total_realized)
 money_metric(c6, "Unrealized P/L", total_unrealized)
 st.divider()
 
-st.subheader("Income & Dividends")
+st.subheader(tr("Income & Dividends"))
 c7, c8, c9 = st.columns(3)
 money_metric(c7, "Dividends", total_dividends,
-          help="Net of the 15% Thai (NRA) withholding tax. Only dividends -- not interest -- are "
-               "attributed per-symbol in the By Symbol tab below.")
+          help=tr("Net of the 15% Thai (NRA) withholding tax. Only dividends -- not interest -- are "
+                  "attributed per-symbol in the By Symbol tab below."))
 money_metric(c8, "Avg. Monthly Dividend", avg_monthly_dividend,
-          help=f"Dividends ÷ {n_months} month{'s' if n_months != 1 else ''} in the selected period.")
+          help=tr("Dividends ÷ {n} month(s) in the selected period.", n=n_months))
 money_metric(c9, "Interest", total_interest,
-          help="Cash-sweep/margin interest. This account rarely earns any in real time -- most of its "
-               "history shows $0 here except a one-time year-end reallocation catching up prior months.")
+          help=tr("Cash-sweep/margin interest. This account rarely earns any in real time -- most of its "
+                  "history shows $0 here except a one-time year-end reallocation catching up prior months."))
 
 if abs(balance_based_gain - investment_gain) > 1:
     # \$ escapes -- two bare $ in one caption pair up as Streamlit markdown's inline-math
     # delimiter, mangling everything between them into a broken math-mode span.
-    st.caption(
-        f"Note: (Portfolio Value − Net Deposits) gives \\${balance_based_gain:,.2f}, which differs from the "
-        f"Investment Gain/Loss above by \\${balance_based_gain - investment_gain:,.2f}. Most of that gap is the "
+    st.caption(tr(
+        "Note: (Portfolio Value − Net Deposits) gives {balance}, which differs from the "
+        "Investment Gain/Loss above by {diff}. Most of that gap is the "
         "average-cost Realized P/L estimate above differing from the broker's own specific-lot ST/LT figures "
         "(expected — see the Realized P/L caveat); the remainder is minor rounding accumulated across months. "
-        "The Investment Gain/Loss figure is the more reliable number for tracking performance."
-    )
+        "The Investment Gain/Loss figure is the more reliable number for tracking performance.",
+        balance=f"\\${balance_based_gain:,.2f}", diff=f"\\${balance_based_gain - investment_gain:,.2f}",
+    ))
 
 # --- Since Last Statement: live trades/dividends logged through this app, not yet covered by
 # an official broker PDF. Portfolio Value/Unrealized P/L above stay as of the last statement
@@ -315,15 +319,15 @@ live_trades["id"] = live_trades["id"].astype(float)
 live_trades = live_trades.merge(live_realized, on="id", how="left").sort_values("Trade Date", ascending=False)
 
 with st.expander(
-    f"Since Last Statement ({cutoff.strftime('%b %Y')})",
+    tr("Since Last Statement ({month})", month=month_year(cutoff)),
     expanded=not (live_trades.empty and live_dividends.empty),
 ):
     if live_trades.empty and live_dividends.empty:
-        st.caption("No new activity logged since the last official statement.")
+        st.caption(tr("No new activity logged since the last official statement."))
     else:
         lc1, lc2 = st.columns(2)
         with lc1:
-            st.write(f"**{len(live_trades)} trade(s)** — net {money(live_trades['Amount'].sum())}".replace("$", "\\$"))
+            st.write(tr("**{n} trade(s)** — net {amount}", n=len(live_trades), amount=money(live_trades["Amount"].sum())).replace("$", "\\$"))
             st.dataframe(
                 with_thb(for_display(live_trades[["Trade Date", "Symbol", "Side", "Quantity", "Price", "Amount", "Realized P/L"]]),
                          ["Amount", "Realized P/L"]),
@@ -332,17 +336,18 @@ with st.expander(
                                "Amount (฿)": THB_COL, "Realized P/L (฿)": THB_COL},
             )
             if live_trades["Realized P/L"].notna().any():
-                st.caption("Realized P/L reflects FIFO matching against your oldest open lot for that symbol.")
+                st.caption(tr("Realized P/L reflects FIFO matching against your oldest open lot for that symbol."))
         with lc2:
-            st.write(f"**{len(live_dividends)} dividend/interest row(s)** — total {money(live_dividends['Net Amt'].sum())}".replace("$", "\\$"))
+            st.write(tr("**{n} dividend/interest row(s)** — total {amount}", n=len(live_dividends),
+                        amount=money(live_dividends["Net Amt"].sum())).replace("$", "\\$"))
             st.dataframe(
                 with_thb(for_display(live_dividends[["Trade Date", "Symbol", "Entry Type", "Net Amt"]]), ["Net Amt"]),
                 use_container_width=True, hide_index=True, column_config={"Net Amt (฿)": THB_COL},
             )
-    st.caption(
+    st.caption(tr(
         "Portfolio Value, Unrealized P/L, and Holdings above stay as of the last official statement -- "
         "new positions won't be reflected there until the next one is processed."
-    )
+    ))
 
 st.divider()
 
@@ -354,14 +359,14 @@ with col1:
     # plot it alongside its two components instead of adding cash to it a second time.
     s_chart = s.rename(columns={"Total Market Value ($)": "Portfolio Value"})
     fig = px.line(s_chart, x="Month", y=["Portfolio Value", "Ending Cash ($)", "Long ($)"],
-                  title="Portfolio Value Over Time", markers=True)
+                  title=tr("Portfolio Value Over Time"), markers=True)
     fig.update_layout(legend_title_text="", yaxis_title="USD")
     st.plotly_chart(fig, use_container_width=True)
 
 with col2:
     flow_by_month = fl.groupby(fl["Month"].dt.to_period("M"))["Net Amt"].sum().reset_index()
     flow_by_month["Month"] = flow_by_month["Month"].dt.to_timestamp()
-    fig2 = px.bar(flow_by_month, x="Month", y="Net Amt", title="Deposits / Withdrawals by Month")
+    fig2 = px.bar(flow_by_month, x="Month", y="Net Amt", title=tr("Deposits / Withdrawals by Month"))
     fig2.update_layout(yaxis_title="USD")
     st.plotly_chart(fig2, use_container_width=True)
 
@@ -370,7 +375,7 @@ col3, col4 = st.columns(2)
 with col3:
     income_cols = [c for c in ["Dividend ($)", "Interest ($)", "Realized ST Net ($)", "Realized LT Net ($)"] if c in s.columns]
     if income_cols:
-        fig3 = px.bar(s, x="Month", y=income_cols, title="Income Breakdown by Month", barmode="stack")
+        fig3 = px.bar(s, x="Month", y=income_cols, title=tr("Income Breakdown by Month"), barmode="stack")
         fig3.update_layout(legend_title_text="", yaxis_title="USD")
         st.plotly_chart(fig3, use_container_width=True)
 
@@ -385,10 +390,10 @@ with col4:
         else:
             plot_df = top[["Symbol", "Market Value"]]
         fig4 = px.pie(plot_df, names="Symbol", values="Market Value",
-                      title=f"Current Allocation ({latest_month.strftime('%b %Y')})", hole=0.4)
+                      title=tr("Current Allocation ({month})", month=month_year(latest_month)), hole=0.4)
         fig4.update_traces(textposition="inside", textinfo="percent+label")
         st.plotly_chart(fig4, use_container_width=True)
-        st.caption("See the **By Symbol** tab below for holding, P/L, and dividend detail per symbol.")
+        st.caption(tr("See the **By Symbol** tab below for holding, P/L, and dividend detail per symbol."))
 
 if not latest_holdings.empty:
     alloc_totals = latest_holdings.copy()
@@ -396,15 +401,13 @@ if not latest_holdings.empty:
     type_mv = alloc_totals.groupby("Allocation Type")["Market Value"].sum()
     total_mv = type_mv.sum()
 
-    st.caption(
-        f"Allocation type breakdown ({latest_month.strftime('%b %Y')} holdings) -- "
-        "classify more under Tools → Allocation Type."
-    )
+    st.caption(tr("Allocation type breakdown ({month} holdings) -- classify more under Tools → Allocation Type.",
+                  month=month_year(latest_month)))
     ac1, ac2, ac3 = st.columns(3)
     for col, label in zip((ac1, ac2, ac3), ("Dividend", "Growth", "Others")):
         mv = type_mv.get(label, 0.0)
         pct = (mv / total_mv * 100) if total_mv else 0.0
-        money_metric(col, label, mv, note=f"{pct:.1f}% of holdings")
+        money_metric(col, label, mv, note=tr("{pct}% of holdings", pct=f"{pct:.1f}"))
 
 # Net of the 15% Thai withholding tax, matching the Dividends / Avg. Monthly Dividend KPIs
 # above -- deliberately not the Summary sheet's "Dividend ($)" column used in the Income
@@ -412,11 +415,11 @@ if not latest_holdings.empty:
 dividend_by_month = div_in_range.groupby(div_in_range["Trade Date"].dt.to_period("M"))["Net Amt"].sum().reset_index()
 dividend_by_month = dividend_by_month.rename(columns={"Trade Date": "Month"})
 dividend_by_month["Month"] = dividend_by_month["Month"].dt.to_timestamp()
-fig_div = px.bar(dividend_by_month, x="Month", y="Net Amt", title="Monthly Dividend (net of 15% withholding tax)",
+fig_div = px.bar(dividend_by_month, x="Month", y="Net Amt", title=tr("Monthly Dividend (net of 15% withholding tax)"),
                   color_discrete_sequence=["#1f77b4"])
 fig_div.add_hline(y=avg_monthly_dividend, line_dash="dot", line_color="gray",
-                   annotation_text=f"Avg: ${avg_monthly_dividend:,.2f}/mo", annotation_position="top left")
-fig_div.update_layout(yaxis_title="USD", xaxis_title="Month")
+                   annotation_text=tr("Avg: {amount}/mo", amount=f"${avg_monthly_dividend:,.2f}"), annotation_position="top left")
+fig_div.update_layout(yaxis_title="USD", xaxis_title=tr("Month"))
 st.plotly_chart(fig_div, use_container_width=True)
 
 # Average-cost estimate (calculations.py), matching the "Realized P/L (est.)" KPI -- not the
@@ -432,8 +435,8 @@ unrealized_by_month = unrealized_by_month.rename(columns={"Unrealized": "Unreali
 pl_by_month = pd.merge(realized_by_month, unrealized_by_month, on="Month", how="outer").fillna(0).sort_values("Month")
 
 fig_pl = px.bar(pl_by_month, x="Month", y=["Realized P/L", "Unrealized P/L"],
-                 title="Realized vs Unrealized P/L by Month (est.)", barmode="group")
-fig_pl.update_layout(legend_title_text="", yaxis_title="USD", xaxis_title="Month")
+                 title=tr("Realized vs Unrealized P/L by Month (est.)"), barmode="group")
+fig_pl.update_layout(legend_title_text="", yaxis_title="USD", xaxis_title=tr("Month"))
 st.plotly_chart(fig_pl, use_container_width=True)
 
 st.divider()
@@ -477,28 +480,31 @@ symbol_status = dict(zip(by_symbol["Symbol"], by_symbol["Status"]))
 tab0, tab1, tab2, tab3, tab4 = st.tabs(["By Symbol", "Summary", "Holdings", "Transactions", "Income & Fees"])
 
 with tab0:
-    st.caption(
-        f"Holding snapshot as of **{latest_month.strftime('%b %Y')}**; Realized P/L and Dividends are summed over "
-        f"**{start.strftime('%b %Y')} – {end.strftime('%b %Y')}**. Realized P/L is an average-cost estimate and "
+    st.caption(tr(
+        "Holding snapshot as of **{latest}**; Realized P/L and Dividends are summed over "
+        "**{start} – {end}**. Realized P/L is an average-cost estimate and "
         "may differ slightly from the broker's official Realized ST/LT figures. Interest income "
-        f"(${total_interest:,.2f} in this period) isn't tied to a symbol, so it's excluded from this table but "
+        "({interest} in this period) isn't tied to a symbol, so it's excluded from this table but "
         "is included in the Investment Gain/Loss KPI above. For **Sold** positions, Market Price and Cost Price "
-        "show the last values from the month before the position was fully closed, not a live quote."
-    )
+        "show the last values from the month before the position was fully closed, not a live quote.",
+        latest=month_year(latest_month), start=month_year(start), end=month_year(end),
+        interest=f"${total_interest:,.2f}",
+    ))
 
     fcol1, fcol2 = st.columns([1, 2])
     with fcol1:
-        symbol_search = st.text_input("Search symbol", placeholder="Search symbol or name...", label_visibility="collapsed")
+        symbol_search = st.text_input(tr("Search symbol"), placeholder=tr("Search symbol or name..."), label_visibility="collapsed")
     with fcol2:
         n_holding = (by_symbol["Status"] == "Holding").sum()
         n_sold = (by_symbol["Status"] == "Sold").sum()
+        status_counts = {"All": len(by_symbol), "Holding": n_holding, "Sold": n_sold}
         status_filter = st.radio(
-            "Status", [f"All ({len(by_symbol)})", f"Holding ({n_holding})", f"Sold ({n_sold})"],
+            tr("Status"), list(status_counts), format_func=lambda k: f"{tr(k)} ({status_counts[k]})",
             horizontal=True, label_visibility="collapsed",
         )
-    if status_filter.startswith("Holding"):
+    if status_filter == "Holding":
         by_symbol_view = by_symbol[by_symbol["Status"] == "Holding"]
-    elif status_filter.startswith("Sold"):
+    elif status_filter == "Sold":
         by_symbol_view = by_symbol[by_symbol["Status"] == "Sold"]
     else:
         by_symbol_view = by_symbol
@@ -542,11 +548,11 @@ with tab3:
     with fc1:
         symbols = ["All"] + sorted(t["Symbol"].dropna().unique().tolist())
         sel_symbol = st.selectbox(
-            "Filter by symbol", symbols,
-            format_func=lambda sym: sym if sym == "All" else f"{sym} — {symbol_status.get(sym, 'n/a')}",
+            tr("Filter by symbol"), symbols,
+            format_func=lambda sym: tr("All") if sym == "All" else f"{sym} — {tr(symbol_status.get(sym, 'n/a'))}",
         )
     with fc2:
-        sel_status = st.selectbox("Filter by status", ["All", "Holding", "Sold"])
+        sel_status = st.selectbox(tr("Filter by status"), ["All", "Holding", "Sold"], format_func=tr)
 
     t_view = t if sel_symbol == "All" else t[t["Symbol"] == sel_symbol]
     if sel_status != "All":
@@ -559,10 +565,10 @@ with tab3:
 with tab4:
     ic1, ic2 = st.columns(2)
     with ic1:
-        st.subheader("Income")
+        st.subheader(tr("Income"))
         st.dataframe(with_thb(for_display(inc.sort_values("Trade Date")), ["Net Amt"]), use_container_width=True,
                      column_config={"Net Amt (฿)": THB_COL})
     with ic2:
-        st.subheader("Fees")
+        st.subheader(tr("Fees"))
         st.dataframe(with_thb(for_display(fe.sort_values("Trade Date")), ["Net Amt"]), use_container_width=True,
                      column_config={"Net Amt (฿)": THB_COL})

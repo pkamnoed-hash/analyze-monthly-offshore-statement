@@ -7,6 +7,7 @@ import json
 
 import streamlit as st
 
+from app_pages.components.i18n_ui import t
 from core import db
 from core.auth import generate_salt, hash_password, verify_password
 from core.webauthn_auth import build_registration_options, decode_challenge, verify_registration
@@ -133,21 +134,21 @@ def effective_credential() -> tuple[str, str]:
 def change_password_form():
     """v4.7 (moved from the sidebar to Setup > Initial in V5.2)."""
     with st.form("change_password_form", clear_on_submit=True):
-        current_pw = st.text_input("Current password", type="password")
-        new_pw = st.text_input("New password", type="password")
-        confirm_pw = st.text_input("Confirm new password", type="password")
-        change_submitted = st.form_submit_button("Change password")
+        current_pw = st.text_input(t("Current password"), type="password")
+        new_pw = st.text_input(t("New password"), type="password")
+        confirm_pw = st.text_input(t("Confirm new password"), type="password")
+        change_submitted = st.form_submit_button(t("Change password"))
     if change_submitted:
         if not verify_password(current_pw, *effective_credential()):
-            st.error("Current password is incorrect.")
+            st.error(t("Current password is incorrect."))
         elif not new_pw:
-            st.error("New password can't be empty.")
+            st.error(t("New password can't be empty."))
         elif new_pw != confirm_pw:
-            st.error("New password and confirmation don't match.")
+            st.error(t("New password and confirmation don't match."))
         else:
             new_salt = generate_salt()
             db.save_app_password(new_salt, hash_password(new_pw, new_salt))
-            st.success("Password changed.")
+            st.success(t("Password changed."))
 
 
 def face_id_setup():
@@ -170,26 +171,26 @@ def face_id_setup():
                 db.save_webauthn_credential(
                     credential_id, public_key, device_label=result.get("device_label") or None,
                 )
-                st.success("Device registered for Face ID / Touch ID.")
+                st.success(t("Device registered for Face ID / Touch ID."))
             except Exception:
-                st.error("Registration couldn't be verified -- please try again.")
+                st.error(t("Registration couldn't be verified -- please try again."))
         elif result and result.get("status") == "error":
-            st.warning(f"Registration didn't complete: {result.get('message', 'unknown error')} -- please try again.")
+            st.warning(t("Registration didn't complete: {message} -- please try again.", message=result.get("message", "unknown error")))
 
     registered = db.fetch_webauthn_credentials()
     if registered.empty:
-        st.caption("No device registered yet.")
+        st.caption(t("No device registered yet."))
     else:
         st.dataframe(
-            registered[["Device Label", "Created At"]].fillna({"Device Label": "Unnamed device"})
-            .rename(columns={"Device Label": "Device", "Created At": "Registered"}),
+            registered[["Device Label", "Created At"]].fillna({"Device Label": t("Unnamed device")})
+            .rename(columns={"Device Label": t("Device"), "Created At": t("Registered")}),
             hide_index=True, width="stretch",
         )
 
-    device_label = st.text_input("Device label", placeholder="e.g. iPad", key="webauthn_device_label")
+    device_label = st.text_input(t("Device label"), placeholder=t("e.g. iPad"), key="webauthn_device_label")
 
     # Two-step: fresh options (a random challenge) are generated only on click.
-    if st.button("Start registration", key="webauthn_start_reg"):
+    if st.button(t("Start registration"), key="webauthn_start_reg"):
         existing_ids = registered["Credential Id"].tolist() if not registered.empty else []
         options_json, _ = build_registration_options(WEBAUTHN_RP_ID, WEBAUTHN_RP_NAME, existing_ids)
         st.session_state["webauthn_reg_options_b64"] = base64.b64encode(options_json.encode()).decode()

@@ -2,7 +2,7 @@
 
 import html
 
-import streamlit as st
+from app_pages.components.i18n_ui import tst as st, tt
 
 STATUS_COLORS = {  # status -> (background, text); solid hues so they read on dark and light themes
     "principal": ("#2F80ED", "#FFFFFF"),  # blue
@@ -33,6 +33,7 @@ def status_bar(parts: list[tuple[str, str, float]]):
     for status, label, amount in parts:
         if amount <= 0:
             continue
+        label = tt(label)
         bg, fg = STATUS_COLORS[status]
         pct = amount / total * 100
         segs.append(f"<div style='width:{pct:.2f}%;background:{bg};border-right:2px solid rgba(0,0,0,.35)'></div>")

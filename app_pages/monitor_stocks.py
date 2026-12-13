@@ -2,7 +2,7 @@ import os
 
 import pandas as pd
 import plotly.express as px
-import streamlit as st
+from app_pages.components.i18n_ui import est as st, te
 
 import cached_db
 from app_pages.components.thb_ui import money, money_metric, with_thb
@@ -139,15 +139,15 @@ def _relative_time(ts: pd.Timestamp, now: pd.Timestamp) -> str:
     "just now", hours matter within a day, days matter after that."""
     seconds = (now - ts).total_seconds()
     if seconds < 60:
-        return "just now"
+        return te("just now")
     minutes = int(seconds // 60)
     if minutes < 60:
-        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+        return te(f"{minutes} minute{'s' if minutes != 1 else ''} ago")
     hours = int(seconds // 3600)
     if hours < 24:
-        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+        return te(f"{hours} hour{'s' if hours != 1 else ''} ago")
     days = int(seconds // 86400)
-    return f"{days} day{'s' if days != 1 else ''} ago"
+    return te(f"{days} day{'s' if days != 1 else ''} ago")
 
 
 @st.cache_data
@@ -503,6 +503,7 @@ def _category_summary(holdings_df: pd.DataFrame) -> pd.DataFrame:
 # category's KPIs render below, not just the pie charts/table further down the page.
 type_filter = st.radio(
     "Filter by type", ["All", "Others", "Dividend", "Growth"], horizontal=True, label_visibility="collapsed",
+    format_func=te,
 )
 
 view = holdings.copy()
@@ -578,7 +579,7 @@ def _grouped_pie(source_df, group_col, title, top_n=10):
         other_row = pd.DataFrame([{group_col: f"Other ({len(grouped) - top_n})", "Weight %": rest}])
         plot_df = pd.concat([plot_df, other_row], ignore_index=True)
 
-    fig = px.pie(plot_df, names=group_col, values="Weight %", title=title, hole=0.4)
+    fig = px.pie(plot_df, names=group_col, values="Weight %", title=te(title), hole=0.4)
     fig.update_traces(textposition="inside", textinfo="percent+label")
     return fig
 
@@ -611,12 +612,12 @@ if not view.empty:
 
         fig_div = px.bar(
             dividend_by_month, x="Month", y="Net Amt",
-            title=f"Monthly Dividend -- {type_filter} (net of 15% withholding tax)",
+            title=te(f"Monthly Dividend -- {type_filter} (net of 15% withholding tax)"),
             color_discrete_sequence=["#1f77b4"],
         )
         fig_div.add_hline(y=avg_monthly_dividend, line_dash="dot", line_color="gray",
-                           annotation_text=f"Avg: ${avg_monthly_dividend:,.2f}/mo", annotation_position="top left")
-        fig_div.update_layout(yaxis_title="USD", xaxis_title="Month")
+                           annotation_text=te(f"Avg: ${avg_monthly_dividend:,.2f}/mo"), annotation_position="top left")
+        fig_div.update_layout(yaxis_title="USD", xaxis_title=te("Month"))
         st.plotly_chart(fig_div, use_container_width=True)
 
 st.caption(
