@@ -399,6 +399,14 @@ SCHEMA_STATEMENTS = [
         created_at     TEXT NOT NULL DEFAULT (datetime('now'))
     )
     """,
+    # V5.2 -- app-wide settings edited on Setup > Initial (key/value, text values).
+    """
+    CREATE TABLE IF NOT EXISTS app_settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
 ]
 
 # reference_lines shipped in v4.4 without captured_side/passed_at, added in v4.4.1 for
@@ -881,6 +889,21 @@ def _fetch(sql, conn=None):
     finally:
         if should_close:
             c.close()
+
+
+def fetch_settings(conn=None) -> dict:
+    """V5.2 -- every app setting as {key: value} (values are text)."""
+    df = _fetch("SELECT key, value FROM app_settings", conn)
+    return dict(zip(df["key"], df["value"])) if not df.empty else {}
+
+
+def set_setting(key: str, value, conn=None):
+    """V5.2 -- store one app setting; None deletes it (back to the default)."""
+    if value is None:
+        _run("DELETE FROM app_settings WHERE key=?", (key,), conn)
+    else:
+        _run("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+             "value=excluded.value, updated_at=datetime('now')", (key, str(value)), conn)
 
 
 def fetch_tax_years(conn=None):

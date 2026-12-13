@@ -5451,6 +5451,42 @@ filing pack (features F7–F12 from the V5 plan), built to the mockup
   Out, unfile), select-all/batch-save timing (~3 s per save, no reload per
   tick).
 
+## V5.2: Setup menu + baht beside dollars
+
+**Status: shipped** (branch `v5.2-setup`, merged into `main`, tagged `v5.2`).
+
+- **Setup > Initial** (new menu group "Setup", page "Initial", url `initial`): one page
+  with four boxes -- Security (change password, Face ID / Touch ID with the list of
+  registered devices), USD -> THB rate, Display (language, disabled until V5.3), System
+  (version, Dev/Prod, Backup DB). The password / Face ID expanders and the rate and
+  Backup DB controls were removed from the sidebar.
+- **Two rates, kept apart:** the Dashboard's "today" display rate (live yfinance quote or
+  a fixed rate the user types, saved in the new `app_settings` table) and the Tax pages'
+  BOT daily rates (`fx_rates`; a button downloads the days after the latest stored one).
+- **Baht in brackets** (`$1,234.56 (฿41,383)`) on Dashboard, Stock Monitor, Option
+  Monitor, Rebalance, Target Allocation, Record Trade, Record Dividend; tables get a
+  "(฿)" twin column next to each main $ column. Shared in
+  `app_pages/components/thb_ui.py`. `st.metric` cuts long values to "...", so money
+  cards are small HTML blocks that wrap. Left out on purpose: Tax pages (BOT rate of the
+  transaction's own date), Company Fundamentals, Auto Trendline, Allocation Type,
+  Reconciliation (counts only).
+- **Code moved, not changed:** `app_pages/components/auth_ui.py` holds the login-gate
+  helpers and the password / Face ID forms that lived in `dashboard_app.py`.
+- New pure module `core/thb.py` (rate resolution + formatting); `fx_rates.download_frankfurter`
+  is shared by the script and the Setup button.
+
+### Verification
+
+- 1,025 tests (1019 unit incl. `tests/test_thb.py` + 6 e2e); every changed page opened
+  in the harness with no exceptions; fixed-rate save changes the Dashboard at once.
+- Not tested: registering a Face ID device from the new page (needs the real prod
+  address and hardware).
+
+### Next
+
+- V5.3: Thai/English switch (default English; Thai shows B.E. years; menu names and
+  table headers stay English).
+
 ## Deferred / future
 
 - **A "view" link from Monitor Stocks straight into Company

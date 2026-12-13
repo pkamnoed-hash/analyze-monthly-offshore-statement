@@ -8,11 +8,9 @@ Usage (from the project folder):
 
 import argparse
 import datetime as dt
-import json
 import os
 import sys
 import tomllib
-import urllib.request
 from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,10 +27,7 @@ def main():
 
     from core import fx_rates
 
-    url = fx_rates.FRANKFURTER_URL.format(start=args.start, end=args.end)
-    req = urllib.request.Request(url, headers={"User-Agent": "portfolio-tax-tool/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        rows = fx_rates.rows_from_frankfurter(json.load(resp))
+    rows = fx_rates.download_frankfurter(args.start, args.end)
     if not rows:
         print("no rates returned")
         return

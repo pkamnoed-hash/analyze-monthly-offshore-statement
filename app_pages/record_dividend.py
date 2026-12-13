@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import md, money
 from core import db
 
 ENTRY_TYPES = ["Dividend", "Interest", "Capital Distribution"]
@@ -93,7 +94,7 @@ if st.button("Save all rows"):
         # \$ escapes -- multiple bare $ across these joined lines pair up as Streamlit's
         # inline-math delimiter (worse across several rows, since st.success joins them all
         # into one markdown block), mangling the text into broken math-mode spans.
-        summary_lines.append(f"- {symbol or '(Interest)'}: \\${gross:,.2f} − \\${withholding:,.2f} = **\\${net:,.2f}**")
+        summary_lines.append(md(f"- {symbol or '(Interest)'}: {money(gross)} − {money(withholding)} = **{money(net)}**"))
 
     if errors:
         for e in errors:
@@ -146,18 +147,18 @@ if view == "Recent list":
         else:
             st.caption(f"No manually-logged dividends in the \"{category_filter}\" category yet.")
     else:
-        header_cols = st.columns([1.2, 0.9, 1.3, 1, 0.8])
+        header_cols = st.columns([1.2, 0.9, 1.3, 1.6, 0.8])
         for col, label in zip(header_cols, ["Date", "Symbol", "Entry Type", "Net Amount", ""]):
             col.markdown(f"**{label}**")
         for _, row in recent.iterrows():
-            c1, c2, c3, c4, c5 = st.columns([1.2, 0.9, 1.3, 1, 0.8])
+            c1, c2, c3, c4, c5 = st.columns([1.2, 0.9, 1.3, 1.6, 0.8])
             c1.write(row["Trade Date"].strftime("%Y-%m-%d"))
             c2.write(row["Symbol"] if pd.notna(row["Symbol"]) else "—")
             c3.write(row["Entry Type"])
-            c4.write(f"${row['Net Amt']:,.2f}")
+            c4.write(md(money(row["Net Amt"])))
             with c5.popover("Delete"):
                 symbol_label = row["Symbol"] if pd.notna(row["Symbol"]) else row["Entry Type"]
-                st.write(f"Delete this {row['Entry Type']} of ${row['Net Amt']:,.2f} for {symbol_label} on {row['Trade Date'].strftime('%Y-%m-%d')}?")
+                st.write(md(f"Delete this {row['Entry Type']} of {money(row['Net Amt'])} for {symbol_label} on {row['Trade Date'].strftime('%Y-%m-%d')}?"))
                 if st.button("Yes, delete", key=f"confirm_delete_dividend_{row['id']}"):
                     db.delete_dividend(row["id"])
                     cached_db.invalidate_dividends()

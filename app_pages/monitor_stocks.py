@@ -5,6 +5,7 @@ import plotly.express as px
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import money, money_metric, with_thb
 from core import calculations, db, health, market_data, target_allocation
 
 # Matches Dashboard's own "Dividends"/"Avg. Monthly Dividend" KPIs (app_pages/dashboard.py),
@@ -515,11 +516,8 @@ row = category_summary[category_summary["Category"] == type_filter].iloc[0]
 st.markdown("**Holdings & Valuation**")
 v1, v2, v3, v4 = st.columns(4)
 v1.metric("Holdings", int(row["Holdings"]))
-v2.metric("Total Cost", f"${row['Total Cost']:,.2f}")
-v3.metric(
-    "Total Market Value", f"${row['Total Market Value']:,.2f}",
-    delta=f"{row['% of Portfolio']:.1f}% of portfolio", delta_color="off",
-)
+money_metric(v2, "Total Cost", row["Total Cost"])
+money_metric(v3, "Total Market Value", row["Total Market Value"], note=f"{row['% of Portfolio']:.1f}% of portfolio")
 if pd.isna(row["Unrealized %"]):
     v4.metric("Unrealized %", "N/A")
 else:
@@ -529,14 +527,14 @@ else:
         # value, so it shouldn't carry a directional arrow. Also sidesteps a Streamlit quirk
         # where a delta string like "$-1,113.09" (minus sign after the $) isn't recognized as
         # negative, so the default "normal" mode rendered a misleading green up arrow on a loss.
-        delta=f"${row['Unrealized']:,.2f}", delta_color="off",
+        delta=money(row["Unrealized"]), delta_color="off",
     )
 st.divider()
 
 st.markdown("**Dividend Projections**")
 d1, d2, d3 = st.columns(3)
-d1.metric("Total Div/Yr", f"${row['Total Div/Yr']:,.2f}", help=DIVIDEND_TAX_HELP)
-d2.metric("Total Div/Mth", f"${row['Total Div/Mth']:,.2f}", help=DIVIDEND_TAX_HELP)
+money_metric(d1, "Total Div/Yr", row["Total Div/Yr"], help=DIVIDEND_TAX_HELP)
+money_metric(d2, "Total Div/Mth", row["Total Div/Mth"], help=DIVIDEND_TAX_HELP)
 if pd.isna(row["Expected Div Return %"]):
     d3.metric("Expected Div Return %", "N/A")
 else:
@@ -551,8 +549,8 @@ st.divider()
 # Projections), so it gets its own group rather than being squeezed into either.
 st.markdown("**Total Return**")
 t1, t2 = st.columns(2)
-t1.metric(
-    "Total P/L", f"${row['Total P/L']:,.2f}",
+money_metric(
+    t1, "Total P/L", row["Total P/L"],
     help="Unrealized + Dividends Received (actual, all-time), summed across this category's holdings.",
 )
 if pd.isna(row["Total P/L %"]):
@@ -804,6 +802,14 @@ column_config = {
     ),
 }
 
+# V5.2 -- a "(฿)" twin after each of these dollar columns (short headers match the $ ones).
+THB_TWINS = {"Cost Basis": "Tot. Cost", "Position Value": "Tot. Mkt.", "Unrealized": "Unreal.",
+             "Dividends Received": "Div Recv.", "Total P/L": "Total P/L",
+             "Expected Div Per Year": "Expt. Div/Yr", "Expected Div Per Month": "Expt. Div/Mth"}
+column_config.update({f"{c} (฿)": st.column_config.NumberColumn(f"{lbl} (฿)", format="localized")
+                      for c, lbl in THB_TWINS.items()})
+
+
 def _highlight_ex_date_this_month(col: pd.Series) -> list[str]:
     """Flags an Ex-Date falling in the current calendar month so a monthly/
     weekly payer's already-passed cycle is visually distinct from an older
@@ -845,7 +851,9 @@ for tab_name, tab, cols in zip(TAB_COLUMNS.keys(), st.tabs(list(TAB_COLUMNS.keys
         # `cols` -- column_order=cols on st.dataframe() further down keeps them off-screen.
         needs_passed_highlight = "Nearest Resistance (R %)" in cols or "Nearest Support (S %)" in cols
         hidden_cols = ["_R Passed At", "_S Passed At"] if needs_passed_highlight else []
-        table = view[cols + hidden_cols]
+        twins = [c for c in cols if c in THB_TWINS]
+        table = with_thb(view[cols + hidden_cols], twins)
+        show_cols = [x for c in cols for x in ([c, f"{c} (฿)"] if c in THB_TWINS else [c])]
         styler = None
         if "Ex-Date" in cols:
             styler = table.style.apply(_highlight_ex_date_this_month, subset=["Ex-Date"])
@@ -868,7 +876,7 @@ for tab_name, tab, cols in zip(TAB_COLUMNS.keys(), st.tabs(list(TAB_COLUMNS.keys
                 use_container_width=True,
                 hide_index=True,
                 column_config=column_config,
-                column_order=cols,
+                column_order=show_cols,
                 on_select="rerun",
                 selection_mode="single-cell",
                 key=f"monitor_stocks_{tab_name}_table",
@@ -885,5 +893,5 @@ for tab_name, tab, cols in zip(TAB_COLUMNS.keys(), st.tabs(list(TAB_COLUMNS.keys
                 use_container_width=True,
                 hide_index=True,
                 column_config=column_config,
-                column_order=cols,
+                column_order=show_cols,
             )

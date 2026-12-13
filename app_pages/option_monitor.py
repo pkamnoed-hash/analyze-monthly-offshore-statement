@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import md, money, money_metric
 from core import db, option_pl, option_slip_parser
 
 PRESET_MONTHS_BACK = {
@@ -194,7 +195,7 @@ total_realized_pl = sum(r["pl"] for r in resolved_filtered)
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Win rate", f"{win_rate_pct:.1f}%", delta=f"{win_count}W / {loss_count}L", delta_color="off")
-k2.metric("Total realized P/L", f"${total_realized_pl:,.2f}")
+money_metric(k2, "Total realized P/L", total_realized_pl)
 k3.metric("Round trips closed", str(len(resolved_filtered)))
 k4.metric("Open positions", str(len(open_filtered)))
 
@@ -296,7 +297,7 @@ with tab_open:
     if not combined_open:
         st.caption("No open option positions in this range.")
     else:
-        header_cols = st.columns([1.6, 0.7, 1, 1, 0.8, 1, 0.9, 0.8, 0.8, 0.6])
+        header_cols = st.columns([1.6, 0.7, 1, 1, 0.8, 1.3, 0.9, 1.3, 0.8, 0.6])
         for col, label in zip(
             header_cols,
             ["Contract", "Position", "Opened", "Expiration", "Contracts", "Cost/Credit", "Status", "Est. P/L", "Est. % P/L", ""],
@@ -304,16 +305,16 @@ with tab_open:
             col.markdown(f"**{label}**")
         for r in combined_open:
             is_expired = "pl" in r
-            c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 = st.columns([1.6, 0.7, 1, 1, 0.8, 1, 0.9, 0.8, 0.8, 0.6])
+            c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 = st.columns([1.6, 0.7, 1, 1, 0.8, 1.3, 0.9, 1.3, 0.8, 0.6])
             c1.write(_contract_label(r))
             c2.write("Long" if r["side_open"] == "buy" else "Short")
             c3.write(pd.Timestamp(r["opened"]).strftime("%Y-%m-%d"))
             c4.write(pd.Timestamp(r["expiration_date"]).strftime("%Y-%m-%d"))
             total = r.get("total_contracts")
             c5.write(f"{r['contracts']:g} of {total:g}" if total and total != r["contracts"] else f"{r['contracts']:g}")
-            c6.write(f"${r['open_amount']:,.2f}")
+            c6.write(md(money(r["open_amount"])))
             c7.write("Expired" if is_expired else "Open")
-            c8.write(f"${r['pl']:,.2f}" if is_expired else "—")
+            c8.write(md(money(r["pl"])) if is_expired else "—")
             c9.write(f"{r['pl_pct']:+.1f}%" if is_expired else "—")
             if r["open_source"] == "migrated-seed":
                 c10.caption("History")
@@ -335,16 +336,16 @@ with tab_closed:
     if not closed_filtered:
         st.caption("No closed option round trips in this range.")
     else:
-        header_cols = st.columns([1.6, 1, 1, 0.8, 1, 0.9, 0.8, 0.6])
+        header_cols = st.columns([1.6, 1, 1, 0.8, 1.4, 0.9, 0.8, 0.6])
         for col, label in zip(header_cols, ["Contract", "Opened", "Closed", "Contracts", "P/L", "% P/L", "Result", ""]):
             col.markdown(f"**{label}**")
         for r in sorted(closed_filtered, key=lambda r: pd.Timestamp(r["closed"]), reverse=True):
-            c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.6, 1, 1, 0.8, 1, 0.9, 0.8, 0.6])
+            c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.6, 1, 1, 0.8, 1.4, 0.9, 0.8, 0.6])
             c1.write(_contract_label(r))
             c2.write(pd.Timestamp(r["opened"]).strftime("%Y-%m-%d"))
             c3.write(pd.Timestamp(r["closed"]).strftime("%Y-%m-%d"))
             c4.write(f"{r['contracts']:g}")
-            c5.write(f"${r['pl']:,.2f}")
+            c5.write(md(money(r["pl"])))
             c6.write(f"{r['pl_pct']:+.1f}%")
             c7.write("Win" if r["pl"] > 0 else "Loss")
             if r["close_source"] == "migrated-seed":
