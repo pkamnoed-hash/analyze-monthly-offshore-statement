@@ -1,5 +1,18 @@
 # Changelog
 
+## New: Tax menu -- track foreign-stock tax money (v5.0)
+
+- A new **Tax** section in the sidebar with three pages: **Tax Dashboard**,
+  **Money Out** and **Source Ledger**.
+- Source Ledger splits every dollar in the account into "lots" -- your own
+  principal, gains per sale, dividends, interest, options -- and shows where
+  each came from, including the KKP bank statement that proves a deposit was
+  your own money.
+- Money Out records money brought back to Thailand (or Nern card spend),
+  suggests which lots it came from, and stops the same lot being used twice.
+- Evidence files are shown as Dropbox links you can open in the browser.
+- A helper for preparing data, not tax advice.
+
 ## New: Rich can list your current Dividend/Growth holdings (v4.26)
 
 - Ask Rich "what's in my Dividend portfolio right now" (or Growth) and it now

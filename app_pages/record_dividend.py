@@ -86,6 +86,8 @@ if st.button("Save all rows"):
             "symbol": symbol,
             "entry_type": entry_type,
             "net_amount": net,
+            "gross_amount": gross,
+            "withholding_tax": withholding,
             "source": "manual",
         })
         # \$ escapes -- multiple bare $ across these joined lines pair up as Streamlit's
