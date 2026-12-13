@@ -5,7 +5,8 @@ labelled "commercial bank" -- the exact BOT series is not documented there). The
 official BOT gateway (gateway.api.bot.or.th, needs a free registered key) can be
 added later as another `source`; both can coexist in the fx_rates table.
 
-Pure helpers here; the HTTP call lives in scripts/fetch_fx_rates.py.
+Pure helpers here, plus `download_frankfurter` (the one HTTP call), shared by
+scripts/fetch_fx_rates.py and the "Update BOT rates" button on Setup > Initial.
 """
 
 from __future__ import annotations
@@ -22,6 +23,17 @@ def rows_from_frankfurter(payload: list) -> list[dict]:
     return [{"rate_date": p["date"], "base": p["base"].upper(), "quote": p["quote"].upper(),
              "rate": float(p["rate"]), "source": SOURCE_FRANKFURTER_BOT, "rate_type": "commercial bank"}
             for p in payload if p.get("rate") is not None]
+
+
+def download_frankfurter(start: str, end: str, timeout: int = 60) -> list[dict]:
+    """Fetch USD->THB daily rates for [start, end] (ISO dates) as fx_rates rows."""
+    import json
+    import urllib.request
+
+    req = urllib.request.Request(FRANKFURTER_URL.format(start=start, end=end),
+                                 headers={"User-Agent": "portfolio-tax-tool/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return rows_from_frankfurter(json.load(resp))
 
 
 def rate_on(rates: pd.DataFrame, when) -> tuple[float | None, pd.Timestamp | None]:

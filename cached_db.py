@@ -325,3 +325,32 @@ def invalidate_tax_year_state():
 def filed_years() -> set:
     y = cached_tax_year_state()["years"]
     return set() if y.empty else {int(v) for v in y.loc[y["filed_date"].notna(), "tax_year"]}
+
+
+# ---------------------------------------------------------------------------
+# V5.2 -- app settings + the Dashboard's USD->THB display rate
+# ---------------------------------------------------------------------------
+
+@st.cache_data(ttl=60)
+def cached_settings() -> dict:
+    return db.fetch_settings()
+
+
+def invalidate_settings():
+    cached_settings.clear()
+
+
+# Moved from app_pages/dashboard.py (v4.5.1): a live quote, cached for an hour, with its
+# fetch time so Setup > Initial can show "last refreshed".
+@st.cache_data(ttl=3600)
+def cached_live_thb_rate() -> tuple[float | None, pd.Timestamp]:
+    return market_data.fetch_usd_thb_rate(), pd.Timestamp.now()
+
+
+def thb_rate() -> tuple[float, str, pd.Timestamp]:
+    """(rate, how, live quote fetched at) -- how: 'live' / 'fixed' / 'default'."""
+    from core import thb
+
+    live, fetched_at = cached_live_thb_rate()
+    rate, how = thb.resolve_rate(cached_settings(), live)
+    return rate, how, fetched_at

@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import md, money
 from core import calculations, db, market_data, slip_parser, target_allocation
 
 
@@ -307,16 +308,16 @@ if is_new_symbol:
             else:
                 suggested_dollars = target_pct_input / 100 * sector_effective_pct / 100 * portfolio_total_value
                 if price > 0:
-                    st.caption(
+                    st.caption(md(
                         f"💡 To hit a {target_pct_input:.1f}% target of {new_symbol_sector}: "
-                        f"≈ ${suggested_dollars:,.2f} ≈ {suggested_dollars / price:g} shares at "
+                        f"≈ {money(suggested_dollars)} ≈ {suggested_dollars / price:g} shares at "
                         f"your entered price of ${price:,.4f}"
-                    )
+                    ))
                 else:
-                    st.caption(
+                    st.caption(md(
                         f"💡 To hit a {target_pct_input:.1f}% target of {new_symbol_sector}: "
-                        f"≈ ${suggested_dollars:,.2f}"
-                    )
+                        f"≈ {money(suggested_dollars)}"
+                    ))
 elif symbol:
     # Full Actual/Target/Status/Action/Trade $ reminder -- same pipeline Monitor Stocks and
     # Rebalance & Reallocate show elsewhere, reused here so you can see it right before
@@ -328,7 +329,7 @@ elif symbol:
     target_match = ta_status[ta_status["Symbol"] == symbol]
     if not target_match.empty and target_match.iloc[0]["Target %"] > 0:
         row = target_match.iloc[0]
-        trade_str = f"${row['Trade $']:,.2f}" if pd.notna(row["Trade $"]) else "—"
+        trade_str = money(row["Trade $"]) if pd.notna(row["Trade $"]) else "—"
         st.caption(
             f"🎯 Actual {row['Actual %']:.1f}% → Target {row['Target %']:.1f}% "
             f"({row['Target % of Parent']:.1f}% of its Sector) → "
@@ -359,12 +360,13 @@ if symbol:
                 return "No shares left after this trade."
             avg = f"\\${pos['avg_cost']:,.4f}/share" if pos["avg_cost"] is not None else "—"
             value_pl = (
-                f"\\${pos['pl']:+,.2f} ({pos['pl_pct']:+.2f}%)" if pos["pl"] is not None else "— (no cached price)"
+                f"{'+' if pos['pl'] >= 0 else ''}{md(money(pos['pl']))} ({pos['pl_pct']:+.2f}%)"
+                if pos["pl"] is not None else "— (no cached price)"
             )
             return (
                 f"**Shares:** {pos['shares']:,.5f}  \n"
                 f"**Avg cost:** {avg}  \n"
-                f"**Cost basis:** \\${pos['cost_basis']:,.2f}  \n"
+                f"**Cost basis:** {md(money(pos['cost_basis']))}  \n"
                 f"**P/L at cached price:** {value_pl}"
             )
 
@@ -391,7 +393,7 @@ if symbol:
         preview = calculations.estimate_sell_realized_pl(db_trades, symbol, quantity, price)
         if preview is not None:
             sign = "gain" if preview >= 0 else "loss"
-            st.info(f"Estimated Realized P/L: **${preview:,.2f}** ({sign}, excludes commission/fees)")
+            st.info(md(f"Estimated Realized P/L: **{money(preview)}** ({sign}, excludes commission/fees)"))
 
         # Tolerance matches calculations.estimate_sell_realized_pl's own oversell check
         # (quantity > available + 1e-9) -- current_qty is a float64 sum accumulated across
@@ -487,18 +489,18 @@ if not recent.empty:
 if recent.empty:
     st.caption("No manual or slip-uploaded trades logged yet.")
 else:
-    header_cols = st.columns([1.2, 0.9, 0.7, 1, 1, 1, 1, 0.8])
+    header_cols = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 0.8])
     for col, label in zip(header_cols, ["Date", "Symbol", "Side", "Quantity", "Price", "Amount", "Realized P/L", ""]):
         col.markdown(f"**{label}**")
     for _, row in recent.iterrows():
-        c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.2, 0.9, 0.7, 1, 1, 1, 1, 0.8])
+        c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.2, 0.9, 0.7, 1, 1, 1.4, 1.4, 0.8])
         c1.write(row["Trade Date"].strftime("%Y-%m-%d"))
         c2.write(row["Symbol"])
         c3.write(row["Side"])
         c4.write(f"{row['Quantity']:g}")
         c5.write(f"${row['Price']:,.4f}" if pd.notna(row["Price"]) else "—")
-        c6.write(f"${row['Amount']:,.2f}" if pd.notna(row["Amount"]) else "—")
-        c7.write(f"${row['Realized P/L']:,.2f}" if pd.notna(row["Realized P/L"]) else "—")
+        c6.write(md(money(row["Amount"])) if pd.notna(row["Amount"]) else "—")
+        c7.write(md(money(row["Realized P/L"])) if pd.notna(row["Realized P/L"]) else "—")
         with c8.popover("Delete"):
             st.write(
                 f"Delete this {row['Side']} of {row['Quantity']:g} {row['Symbol']} "

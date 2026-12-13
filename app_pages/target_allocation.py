@@ -3,6 +3,7 @@ import plotly.express as px
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import money_metric, with_thb
 from core import calculations, db, market_data, target_allocation
 
 st.title("Target Allocation")
@@ -159,6 +160,9 @@ _PCT_COLUMN_CONFIG = {
     "Trade Shares": st.column_config.NumberColumn(
         "Trade Shares", format="%.2f", help="Trade $ / Latest Price. Positive = buy, negative = sell.",
     ),
+    # V5.2 -- "(฿)" twins of the two dollar columns
+    "Current Value (฿)": st.column_config.NumberColumn("Value (฿)", format="localized"),
+    "Trade $ (฿)": st.column_config.NumberColumn("Trade $ (฿)", format="localized"),
 }
 
 
@@ -381,7 +385,7 @@ def _target_allocation_body(trades: pd.DataFrame, profile: pd.DataFrame):
         with tab:
             cat_row = category_status[category_status["Category"] == cat].iloc[0]
             mcol1, mcol2, mcol3, mcol4 = st.columns(4)
-            mcol1.metric("Value", f"${cat_row['Current Value']:,.2f}")
+            money_metric(mcol1, "Value", cat_row["Current Value"])
             mcol2.metric("Actual Weight %", f"{cat_row['Actual %']:.2f}%")
             mcol3.metric("Target Weight %", f"{cat_row['Target %']:.2f}%")
             with mcol4:
@@ -401,10 +405,10 @@ def _target_allocation_body(trades: pd.DataFrame, profile: pd.DataFrame):
             sector_display = cat_sectors.merge(stock_targets_by_sector, on=["Category", "Sector"], how="left")
             sector_display["Stock Targets Sum %"] = sector_display["Stock Targets Sum %"].fillna(0.0)
             st.dataframe(
-                _styled(sector_display[[
+                _styled(with_thb(sector_display[[
                     "Sector", "Current Value", "Actual %", "Target % of Parent", "Target %",
                     "Delta %", "Status", "Action", "Stock Targets Sum %",
-                ]]),
+                ]], ["Current Value"])),
                 use_container_width=True, hide_index=True, column_config=_PCT_COLUMN_CONFIG,
             )
 
@@ -415,10 +419,10 @@ def _target_allocation_body(trades: pd.DataFrame, profile: pd.DataFrame):
             # there would read as false precision.
             cat_stocks.loc[cat_stocks["Status"] == "Hit Target", ["Trade $", "Trade Shares"]] = None
             st.dataframe(
-                _styled(cat_stocks[[
+                _styled(with_thb(cat_stocks[[
                     "Symbol", "Sector", "Current Value", "Actual %", "Target % of Parent", "Target %",
                     "Delta %", "Status", "Action", "Trade $", "Trade Shares",
-                ]]),
+                ]], ["Current Value", "Trade $"])),
                 use_container_width=True, hide_index=True, column_config=_PCT_COLUMN_CONFIG,
             )
 

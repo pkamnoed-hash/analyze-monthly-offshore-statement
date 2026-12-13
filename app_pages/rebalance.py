@@ -6,6 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 import cached_db
+from app_pages.components.thb_ui import md, money, money_metric, with_thb
 from core import calculations, db, market_data, rebalance, target_allocation
 from core.market_data import fetch_usd_thb_rate
 
@@ -354,12 +355,12 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
     current_div_mo = holdings["Current Expected Div/Mo"].sum()
     new_div_mo = allocated["New Expected Div/Mo"].sum()
     dmcol1, dmcol2 = st.columns(2)
-    dmcol1.metric(
-        "Expected Div/Mo", f"${current_div_mo:,.2f}",
+    money_metric(
+        dmcol1, "Expected Div/Mo", current_div_mo,
         help="Net of 15% Thai (NRA) withholding tax, matching every other page's convention.",
     )
-    dmcol2.metric(
-        "New Expected Div/Mo", f"${new_div_mo:,.2f}",
+    money_metric(
+        dmcol2, "New Expected Div/Mo", new_div_mo,
         help="Expected Div/Mo after this allocation, net of 15% withholding tax.",
     )
 
@@ -408,7 +409,7 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
     bought_dollars = float(invest_by_symbol.reindex(bought_symbols).sum())
     st.markdown(
         f"**Buy progress:** bought {len(bought_symbols)} of {len(planned_symbols)} symbols  ·  "
-        f"\\${bought_dollars:,.2f} of \\${planned_dollars:,.2f} planned"
+        + md(f"{money(bought_dollars)} of {money(planned_dollars)} planned")
     )
 
     st.divider()
@@ -522,6 +523,18 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
         ),
     }
 
+    # V5.2 -- a "(฿)" twin right after each of these dollar columns (header reuses the $ one's label).
+    THB_SRC = ["Trade $", "Invest $", "Current Expected Div/Yr", "New Expected Div/Yr", "Current Expected Div/Mo",
+               "New Expected Div/Mo", "Current Unrealized $", "New Unrealized $", "Dividends Received",
+               "Current Total P/L", "New Total P/L"]
+    for _c in THB_SRC:
+        if _c in column_config:
+            column_config[f"{_c} (฿)"] = st.column_config.NumberColumn(
+                f"{column_config[_c].get('label') or _c} (฿)", format="localized")
+
+    def _thb(df):
+        return with_thb(df, [c for c in df.columns if c in THB_SRC])
+
     tab_analyze, tab_overview, tab_weight, tab_dividend, tab_performance = st.tabs(
         ["Analyze", "Overview", "Weight", "Dividend Impact", "Performance"]
     )
@@ -550,7 +563,7 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
     # column that appears anywhere else on this page); the other three are focused slices.
     with tab_overview:
         st.dataframe(
-            _styled(snapshot["grid_source"][DISPLAY_COLS]),
+            _styled(_thb(snapshot["grid_source"][DISPLAY_COLS])),
             use_container_width=True,
             hide_index=True,
             column_config=column_config,
@@ -560,7 +573,7 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
     for tab, name in zip((tab_weight, tab_dividend, tab_performance), ("Weight", "Dividend Impact", "Performance")):
         with tab:
             st.dataframe(
-                snapshot["grid_source"][TAB_COLUMNS[name]],
+                _thb(snapshot["grid_source"][TAB_COLUMNS[name]]),
                 use_container_width=True,
                 hide_index=True,
                 column_config=column_config,
@@ -575,11 +588,12 @@ def _rebalance_body(holdings: pd.DataFrame, refreshed_at: datetime):
     # everything now updates together on Save, which is also simpler to reason about.
     with tab_analyze:
         with st.form("rebalance_form"):
+            analyze_df = _thb(snapshot["grid_source"][TAB_COLUMNS["Analyze"]])
             edited = st.data_editor(
-                _styled(snapshot["grid_source"][TAB_COLUMNS["Analyze"]]),
+                _styled(analyze_df),
                 use_container_width=True,
                 hide_index=True,
-                disabled=[c for c in TAB_COLUMNS["Analyze"] if c not in ("% Reinvest", "Bought?")],
+                disabled=[c for c in analyze_df.columns if c not in ("% Reinvest", "Bought?")],
                 column_config=column_config,
                 key="rebalance_editor",
             )

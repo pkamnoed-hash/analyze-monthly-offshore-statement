@@ -9,12 +9,9 @@ import cached_db
 from core.calculations import blended_dividends, blended_realized_pl
 from core.calculations import compute_investment_gain
 from core.calculations import compute_realized_pl as _compute_realized_pl
-from core.backup import backup_turso_database_bytes
 from core.calculations import compute_roi
-from core.market_data import fetch_usd_thb_rate
+from app_pages.components.thb_ui import THB_COL, money, money_metric, rate_note, with_thb
 from core.option_pl import resolved_events as _resolved_option_events
-
-DEFAULT_THB_RATE = 33.0
 
 DATA_FILE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "Offshore_Statements_2023-01_to_2026-09.xlsx"
@@ -45,37 +42,6 @@ def load_data(path):
 def compute_realized_pl(transactions):
     return _compute_realized_pl(transactions)
 
-
-# 1-hour TTL, longer than Monitor Stocks' 5-minute one -- this is just a rough reference
-# figure (see the number_input's own help text below), not something that needs
-# near-real-time freshness, and it avoids an extra network call on every Dashboard load.
-# v4.5.1 -- returns the fetch timestamp alongside the rate so the sidebar can show a
-# "Refresh now" button + "last refreshed" label, matching Monitor Stocks' own pattern.
-# Deliberately NOT given the full DB-first treatment Monitor Stocks' profile data got
-# (own database table, survives restarts) -- this is a single non-critical convenience
-# default for a calculator, not data that's ever gone blank in a real incident, so the
-# added weight of a new table wasn't worth it. Stays a simple in-memory cache; a
-# process restart just means the next load re-fetches once, like today.
-@st.cache_data(ttl=3600)
-def _cached_usd_thb_rate() -> tuple[float | None, pd.Timestamp]:
-    return fetch_usd_thb_rate(), pd.Timestamp.now()
-
-
-def _relative_time(ts: pd.Timestamp, now: pd.Timestamp) -> str:
-    """Same shape as monitor_stocks.py's own copy -- duplicated rather than shared,
-    matching this page's existing DATA_FILE/DIVIDEND_ENTRY_TYPES-style per-page
-    duplication convention for small, page-local pieces."""
-    seconds = (now - ts).total_seconds()
-    if seconds < 60:
-        return "just now"
-    minutes = int(seconds // 60)
-    if minutes < 60:
-        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
-    hours = int(seconds // 3600)
-    if hours < 24:
-        return f"{hours} hour{'s' if hours != 1 else ''} ago"
-    days = int(seconds // 86400)
-    return f"{days} day{'s' if days != 1 else ''} ago"
 
 
 def for_display(df):
@@ -179,44 +145,7 @@ if clamped:
 start = pd.Timestamp(start.year, start.month, 1)
 end = pd.Timestamp(end.year, end.month, 1)
 
-st.sidebar.header("Display")
-if st.sidebar.button("Refresh now", help="Fetch a fresh USD → THB quote now (normally cached for 1 hour)."):
-    _cached_usd_thb_rate.clear()
-_live_thb_rate, _thb_rate_fetched_at = _cached_usd_thb_rate()
-st.sidebar.caption(
-    f"Rate last refreshed: {_thb_rate_fetched_at.strftime('%d/%m/%Y %H:%M')} "
-    f"({_relative_time(_thb_rate_fetched_at, pd.Timestamp.now())})"
-)
-thb_rate = st.sidebar.number_input(
-    "USD → THB rate", min_value=0.0, value=_live_thb_rate or DEFAULT_THB_RATE, step=0.1,
-    help="Pre-filled from a live quote (yfinance); edit freely if you want a different rate. Used only "
-         "for the small THB reference shown under each dollar figure below -- it's a single rough rate "
-         "applied uniformly, not a historically accurate one for older months.",
-)
-
-# V4.14 -- two steps on purpose: building the file takes a few seconds and its name carries the
-# exact time of the backup, so it's built on click and only then offered for download (a single
-# deferred download button would stamp the name when the page rendered, not when clicked).
-# Downloaded to the user's own PC rather than saved on the server -- the deployed app's disk is
-# ephemeral. Read-only against the database.
-st.sidebar.header("DB Back up")
-if st.sidebar.button(
-    "Backup DB",
-    help="Copy every table of the database into one file you can download. Read-only -- nothing in the database changes.",
-):
-    with st.spinner("Backing up the database..."):
-        st.session_state["db_backup"] = backup_turso_database_bytes(env_label=st.secrets.get("APP_ENV", "prod"))
-if "db_backup" in st.session_state:
-    _backup_filename, _backup_data, _backup_counts = st.session_state["db_backup"]
-    st.sidebar.caption(f"Backup ready: {len(_backup_counts)} tables, {sum(_backup_counts.values()):,} rows.")
-    st.sidebar.download_button(
-        "Download backup", _backup_data, file_name=_backup_filename,
-        mime="application/octet-stream", on_click="ignore",
-    )
-
-
-def thb(usd):
-    return f"≈ ฿{usd * thb_rate:,.0f}"
+# V5.2 -- the rate and the DB backup moved to Setup > Initial.
 
 
 mask = (summary["Month"] >= start) & (summary["Month"] <= end)
@@ -321,10 +250,11 @@ avg_monthly_dividend = total_dividends / n_months
 # Total Fees ("Costs") sits in this same row rather than its own section below -- a
 # single-metric row on its own looked sparse and unbalanced against the other groups.
 st.subheader("Portfolio Overview")
+st.caption(rate_note())
 c1, c2, c10 = st.columns(3)
-c1.metric("Portfolio Value", f"${ending_value:,.2f}", delta=thb(ending_value), delta_color="off")
-c2.metric("Net Deposits (tracked)", f"${net_flows:,.2f}", delta=thb(net_flows), delta_color="off")
-c10.metric("Total Fees", f"${total_fees:,.2f}", delta=thb(total_fees), delta_color="off",
+money_metric(c1, "Portfolio Value", ending_value)
+money_metric(c2, "Net Deposits (tracked)", net_flows)
+money_metric(c10, "Total Fees", total_fees,
            help="Fees sheet (REG/TAF/CAT/ADR, etc.) + Transactions sheet's Commission column. "
                 "The Fees tab below only shows the former, so summing just that table will "
                 "come up short of this figure by however much was paid in trade commissions.")
@@ -332,7 +262,7 @@ st.divider()
 
 st.subheader("Returns & Performance")
 c3, c4, c5, c6 = st.columns(4)
-c3.metric("Investment Gain/Loss", f"${investment_gain:,.2f}", delta=thb(investment_gain), delta_color="off",
+money_metric(c3, "Investment Gain/Loss", investment_gain,
           help=f"Realized P/L + Unrealized P/L + Dividends + Interest + Options (${total_options:,.2f}). "
                "This is the recommended headline number — it's built from trade prices and holding "
                "values, so it isn't affected by how the statement labels cash movements.")
@@ -345,18 +275,18 @@ if roi_pct is not None:
 else:
     c4.metric("ROI (period)", "N/A",
               help="No capital base (starting value + net deposits) in this period to compute ROI against.")
-c5.metric("Realized P/L (est.)", f"${total_realized:,.2f}", delta=thb(total_realized), delta_color="off")
-c6.metric("Unrealized P/L", f"${total_unrealized:,.2f}", delta=thb(total_unrealized), delta_color="off")
+money_metric(c5, "Realized P/L (est.)", total_realized)
+money_metric(c6, "Unrealized P/L", total_unrealized)
 st.divider()
 
 st.subheader("Income & Dividends")
 c7, c8, c9 = st.columns(3)
-c7.metric("Dividends", f"${total_dividends:,.2f}", delta=thb(total_dividends), delta_color="off",
+money_metric(c7, "Dividends", total_dividends,
           help="Net of the 15% Thai (NRA) withholding tax. Only dividends -- not interest -- are "
                "attributed per-symbol in the By Symbol tab below.")
-c8.metric("Avg. Monthly Dividend", f"${avg_monthly_dividend:,.2f}", delta=thb(avg_monthly_dividend), delta_color="off",
+money_metric(c8, "Avg. Monthly Dividend", avg_monthly_dividend,
           help=f"Dividends ÷ {n_months} month{'s' if n_months != 1 else ''} in the selected period.")
-c9.metric("Interest", f"${total_interest:,.2f}", delta=thb(total_interest), delta_color="off",
+money_metric(c9, "Interest", total_interest,
           help="Cash-sweep/margin interest. This account rarely earns any in real time -- most of its "
                "history shows $0 here except a one-time year-end reallocation catching up prior months.")
 
@@ -393,19 +323,21 @@ with st.expander(
     else:
         lc1, lc2 = st.columns(2)
         with lc1:
-            st.write(f"**{len(live_trades)} trade(s)** — net ${live_trades['Amount'].sum():,.2f}")
+            st.write(f"**{len(live_trades)} trade(s)** — net {money(live_trades['Amount'].sum())}".replace("$", "\\$"))
             st.dataframe(
-                for_display(live_trades[["Trade Date", "Symbol", "Side", "Quantity", "Price", "Amount", "Realized P/L"]]),
+                with_thb(for_display(live_trades[["Trade Date", "Symbol", "Side", "Quantity", "Price", "Amount", "Realized P/L"]]),
+                         ["Amount", "Realized P/L"]),
                 use_container_width=True, hide_index=True,
-                column_config={"Realized P/L": st.column_config.NumberColumn(format="$%.2f")},
+                column_config={"Realized P/L": st.column_config.NumberColumn(format="$%.2f"),
+                               "Amount (฿)": THB_COL, "Realized P/L (฿)": THB_COL},
             )
             if live_trades["Realized P/L"].notna().any():
                 st.caption("Realized P/L reflects FIFO matching against your oldest open lot for that symbol.")
         with lc2:
-            st.write(f"**{len(live_dividends)} dividend/interest row(s)** — total ${live_dividends['Net Amt'].sum():,.2f}")
+            st.write(f"**{len(live_dividends)} dividend/interest row(s)** — total {money(live_dividends['Net Amt'].sum())}".replace("$", "\\$"))
             st.dataframe(
-                for_display(live_dividends[["Trade Date", "Symbol", "Entry Type", "Net Amt"]]),
-                use_container_width=True, hide_index=True,
+                with_thb(for_display(live_dividends[["Trade Date", "Symbol", "Entry Type", "Net Amt"]]), ["Net Amt"]),
+                use_container_width=True, hide_index=True, column_config={"Net Amt (฿)": THB_COL},
             )
     st.caption(
         "Portfolio Value, Unrealized P/L, and Holdings above stay as of the last official statement -- "
@@ -472,7 +404,7 @@ if not latest_holdings.empty:
     for col, label in zip((ac1, ac2, ac3), ("Dividend", "Growth", "Others")):
         mv = type_mv.get(label, 0.0)
         pct = (mv / total_mv * 100) if total_mv else 0.0
-        col.metric(label, f"${mv:,.2f}", delta=f"{pct:.1f}% of holdings", delta_color="off")
+        money_metric(col, label, mv, note=f"{pct:.1f}% of holdings")
 
 # Net of the 15% Thai withholding tax, matching the Dividends / Avg. Monthly Dividend KPIs
 # above -- deliberately not the Summary sheet's "Dividend ($)" column used in the Income
@@ -578,8 +510,9 @@ with tab0:
 
     display_cols = ["Symbol", "Status", "Allocation Type", "Description", "Quantity", "Market Price", "Market Value",
                      "Cost Price", "Unrealized", "Unrealized %", "Realized P/L", "Dividends", "Total P/L"]
+    money_cols = ["Market Value", "Unrealized", "Realized P/L", "Dividends", "Total P/L"]
     st.dataframe(
-        by_symbol_view[display_cols],
+        with_thb(by_symbol_view[display_cols], money_cols),
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -592,6 +525,7 @@ with tab0:
             "Realized P/L": st.column_config.NumberColumn(format="$%.2f"),
             "Dividends": st.column_config.NumberColumn(format="$%.2f"),
             "Total P/L": st.column_config.NumberColumn(format="$%.2f"),
+            **{f"{c} (฿)": THB_COL for c in money_cols},
         },
     )
 
@@ -599,7 +533,9 @@ with tab1:
     st.dataframe(for_display(s), use_container_width=True)
 
 with tab2:
-    st.dataframe(for_display(h.sort_values(["Month", "Symbol"])), use_container_width=True)
+    hv = with_thb(for_display(h.sort_values(["Month", "Symbol"])), ["Market Value", "Unrealized"])
+    st.dataframe(hv, use_container_width=True,
+                 column_config={"Market Value (฿)": THB_COL, "Unrealized (฿)": THB_COL})
 
 with tab3:
     fc1, fc2 = st.columns([2, 1])
@@ -624,7 +560,9 @@ with tab4:
     ic1, ic2 = st.columns(2)
     with ic1:
         st.subheader("Income")
-        st.dataframe(for_display(inc.sort_values("Trade Date")), use_container_width=True)
+        st.dataframe(with_thb(for_display(inc.sort_values("Trade Date")), ["Net Amt"]), use_container_width=True,
+                     column_config={"Net Amt (฿)": THB_COL})
     with ic2:
         st.subheader("Fees")
-        st.dataframe(for_display(fe.sort_values("Trade Date")), use_container_width=True)
+        st.dataframe(with_thb(for_display(fe.sort_values("Trade Date")), ["Net Amt"]), use_container_width=True,
+                     column_config={"Net Amt (฿)": THB_COL})

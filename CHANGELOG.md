@@ -1,5 +1,17 @@
 # Changelog
 
+## New: Setup menu and baht beside dollars (v5.2)
+
+- A new **Setup → Initial** page holds the app-wide settings: change password,
+  Face ID / Touch ID, the USD → THB rate (live or a fixed rate you type), a button to
+  update the Bank of Thailand daily rates, and the database backup. They are no longer
+  in the sidebar.
+- Dollar amounts now show baht in brackets, e.g. $1,234.56 (฿41,383), on the
+  Dashboard, Stock Monitor, Option Monitor, Rebalance, Target Allocation, Record Trade
+  and Record Dividend. Tables get a ฿ column next to the main $ columns.
+- The Tax pages are unchanged: they keep using the Bank of Thailand rate of each
+  transaction's own date.
+
 ## New: Tax Year page -- prepare a ภ.ง.ด.90 filing (v5.1)
 
 - A new **Tax Year** page under Tax, one year at a time, in six tabs: pick
